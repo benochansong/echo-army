@@ -1,3 +1,5 @@
+import { chronosModel } from './chronosModel'
+import { chrono } from './chronos'
 import { relayModel } from './relayModel'
 import { strikeModel } from './strikeModel'
 import { barricades } from './barricades'
@@ -265,6 +267,7 @@ export class Arena {
   private pads?: ReturnType<typeof makePad>[]
   private core?: ReturnType<typeof makeCore>
   private walls?: ReturnType<typeof barricades>
+  private boss?: ReturnType<typeof chronosModel>
   private relay?: ReturnType<typeof relayModel>
   private sync?: ReturnType<typeof strikeModel>
   private drone?: ReturnType<typeof droneModel>
@@ -309,13 +312,22 @@ export class Arena {
     this.camera.updateProjectionMatrix()
   }
 
-  aim(x: number, y: number): Point | null {
+  aim(x: number, y: number, boss?: Mission['boss']): Point | null {
     const r = this.canvas.getBoundingClientRect()
     this.ray.setFromCamera(
       new T.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2),
       this.camera,
     )
-    return this.ray.ray.intersectPlane(this.ground, new T.Vector3())
+    const p = this.ray.ray.intersectPlane(this.ground, new T.Vector3())
+    // Projection of each camera-facing target back onto the ground plane.
+    if (p && boss)
+      for (const [i, a] of chrono.parts.entries()) {
+        const height = a.height - (i !== 1 && !boss.hp[i] ? 0.87 : 0)
+        const dz = p.z - (a.z - height)
+        if (Math.hypot(p.x - a.x, dz / Math.SQRT2) <= a.r)
+          return { x: p.x, z: a.z + dz / Math.SQRT2 }
+      }
+    return p
   }
 
   place(el: HTMLElement, p: Point, height: number) {
@@ -341,7 +353,12 @@ export class Arena {
       this.walls.draw(m)
     }
     if (this.walls) this.walls.root.visible = !!m.walls.length && !m.strike && !m.relay
-    this.twin.visible = !m.drone && !m.strike && !m.relay
+    if (m.boss) {
+      this.boss ??= chronosModel(this.scene)
+      this.boss.draw(m, progress)
+    }
+    if (this.boss) this.boss.root.visible = !!m.boss
+    this.twin.visible = !m.boss && !m.drone && !m.strike && !m.relay
     if (m.relay) {
       this.relay ??= relayModel(this.scene)
       this.relay.draw(m.relay, tick)
@@ -356,7 +373,7 @@ export class Arena {
     if (m.drone) {
       this.drone ??= droneModel(this.scene)
       this.drone.draw(m.drone, tick, progress)
-    } else if (!m.strike && !m.relay) {
+    } else if (!m.boss && !m.strike && !m.relay) {
       this.pads ??= PADS.map((_, i) => makePad(this.twin, i))
       this.core ??= makeCore(this.twin)
       this.pads.forEach((update, i) => update(m.pads[i], m.round > 1 && !m.pads[i], tick))
@@ -367,8 +384,8 @@ export class Arena {
       const p = m.actors[i] ?? ghost?.pose,
         tape = i ? m.recordings[i - 1] : m.recording
       const id = m.timeline.rows[i]?.id || m.practiceSlot
-      const death = m.drone?.deaths[id],
-        ended = m.drone?.ended[id]
+      const death = m.vitality?.deaths[id],
+        ended = m.vitality?.ended[id]
       const end = death ?? ended
       const point = end === undefined ? undefined : tape?.[end]
       const age =
@@ -393,7 +410,7 @@ export class Arena {
       })
       mat.uniforms.strength.value = ghost
         ? 0.36
-        : m.drone?.impacts.some((h) => h.targetId === id && tick - h.tick < 9)
+        : m.vitality?.impacts.some((h) => h.targetId === id && tick - h.tick < 9)
           ? 4
           : 1.5
       body.visible = shadow.visible = !!p && death === undefined

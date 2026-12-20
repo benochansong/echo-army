@@ -1,3 +1,5 @@
+import { bossResults, bossMeters, bossHint } from './bossUI'
+import { chrono, onBattery } from './chronos'
 import { stations, gates, chargeTime } from './relay'
 import { meters, relayResults, relayHint, nextRole } from './relayUI'
 import { directions, circles, windows, isOpen, opportunity } from './sync'
@@ -41,6 +43,7 @@ function select(mode: Mode) {
   translate()
 }
 el('twin').onclick = () => select(false)
+el('chronos').onclick = () => select('chronos')
 el('relay').onclick = () => select('relay')
 el('sync').onclick = () => select('sync')
 el('dead').onclick = () => select('dead')
@@ -65,7 +68,7 @@ function sample(): Input {
   const result = {
     x: +keys.has('KeyD') - +keys.has('KeyA'),
     z: +keys.has('KeyS') - +keys.has('KeyW'),
-    aim: mouse && arena.aim(mouse.x, mouse.y),
+    aim: mouse && arena.aim(mouse.x, mouse.y, world().boss),
     fire: held || clicked,
   }
   clicked = false
@@ -73,7 +76,7 @@ function sample(): Input {
 }
 function signal(event: Signal) {
   if (event.type === 'shot') arena.fire(event.shot, mission.tick + 1)
-  if (event.type === 'won' && (mission.cross || mission.strike || mission.relay))
+  if (event.type === 'won' && (mission.boss || mission.cross || mission.strike || mission.relay))
     destroyedAt = performance.now()
   if (event.type === 'round') {
     destroyedAt = -Infinity
@@ -104,6 +107,7 @@ function translate() {
     { id: 'cross', mode: true, title: t.second, name: 'CROSS FIRE', goal: t.goal2 },
     { id: 'dead', mode: 'dead', title: t.third, name: 'DEAD ANGLE', goal: t.goal3 },
     { id: 'sync', mode: 'sync', title: t.advanced, name: 'SYNC STRIKE', goal: t.goalSync },
+    { id: 'chronos', mode: 'chronos', title: t.fifth, name: 'CHRONOS', goal: t.goalBoss },
     { id: 'relay', mode: 'relay', title: t.fourth, name: 'RELAY', goal: t.goalRelay },
   ] as const
   for (const entry of missions) {
@@ -157,28 +161,31 @@ function showMenu(m: Mission) {
   const result = !m.paused
   const title = m.paused ? t.paused : m.phase === 'won' ? t.won : t.lost
   const stats =
-    result && m.relay
-      ? relayResults(m, t)
-      : result && m.strike
-        ? summarySync(m, t)
-        : result
-          ? `<div class="stats"><div>${t.loop}<b>0${m.round} / 06</b></div>
+    result && m.boss
+      ? bossResults(m, t)
+      : result && m.relay
+        ? relayResults(m, t)
+        : result && m.strike
+          ? summarySync(m, t)
+          : result
+            ? `<div class="stats"><div>${t.loop}<b>0${m.round} / 06</b></div>
     <div>${t.elapsed}<b>${(m.elapsedTicks / HZ).toFixed(2)} s</b></div>
     <div>${t.you} · ${t.damage}<b>${m.damage.player}</b></div>
     <div>${t.echoes} · ${t.damage}<b>${m.damage.echoes}</b></div></div>${results(m, t)}`
-          : controls(t, selectedMode === 'relay')
+            : controls(t, selectedMode === 'relay')
   put(
     menu,
-    `<article><div class="kicker"><i class="stripes"></i>${m.relay ? t.fourth + ' / RELAY' : m.strike ? t.advanced + ' / SYNC STRIKE' : m.walls.length ? t.third + ' / DEAD ANGLE' : m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
+    `<article><div class="kicker"><i class="stripes"></i>${m.boss ? t.fifth + ' / CHRONOS' : m.relay ? t.fourth + ' / RELAY' : m.strike ? t.advanced + ' / SYNC STRIKE' : m.walls.length ? t.third + ' / DEAD ANGLE' : m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
     <h2>${title}</h2>${stats}
     ${m.undoId ? `<button class="undo" data-act="undo">${t.undo} · E${m.undoId}</button>` : ''}
     <div class="buttons">
     ${result ? '' : `<button class="primary" data-act="resume">${t.resume}</button>`}
     ${m.phase === 'rewind' ? '' : `<button data-act="inspect">${t.inspect}</button>`}
-    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.relay && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
+    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.boss && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
   )
 }
 function coverMessage(m: Mission) {
+  if (m.boss) return ''
   const newest = m.recordings.at(-1)
   return newest?.endReason === 'DEATH'
     ? t.cover
@@ -210,6 +217,7 @@ function hud(m: Mission) {
       m.walls,
       undefined,
       m.relay,
+      m.boss,
     )
   }
   const d = m.drone
@@ -222,15 +230,16 @@ function hud(m: Mission) {
     status.classList.toggle('safe', safe)
     arena.place(status, m.actors[0], m.actors[0].z > 10.7 ? 4 : -0.92)
   }
-  el('training').hidden = !d
+  el('training').hidden = !m.vitality
   labels.slice(0, 3).forEach((n) => (n.hidden = !!d))
-  const recent = d?.impacts.find((h) => h.targetId === slot && m.tick - h.tick <= 10)
+  const recent = m.vitality?.impacts.find((h) => h.targetId === slot && m.tick - h.tick <= 10)
   game.classList.toggle('touched', !!recent)
   if (recent) {
     const p = m.recording[recent.tick]
     game.style.setProperty('--bearing', Math.atan2(-p.x, p.z) + 'rad')
   }
   const cover = coverMessage(m)
+  game.classList.toggle('chronos', !!m.boss)
   const relay = m.relay
   game.classList.toggle('relay', !!relay)
   el('gates').hidden = !relay
@@ -267,8 +276,8 @@ function hud(m: Mission) {
       setText(n, (m.strike!.recent.some((h) => h.dir === dir) ? '◆ ' : open ? '◇ ' : '× ') + t[dir])
       arena.place(n, circles[dir], -2.3)
     })
-  } else if (d) {
-    const hp = d.health[0]
+  } else if (m.vitality) {
+    const hp = m.vitality.health[0]
     el('training').classList.toggle('low', !slot && hp <= 25)
     put(
       el('training'),
@@ -276,11 +285,21 @@ function hud(m: Mission) {
         ? t.training
         : `<div><span>${hp === 0 ? t.dead : hp <= 25 ? '⚠ ' + t.critical : t.hp}</span><b>${hp}</b></div><div class="hpCells">${[0, 25, 50, 75].map((v) => '<i class="' + (hp > v ? 'lit' : '') + '"></i>').join('')}</div>`,
     )
-    const who = d.target < 0 ? '—' : d.target ? 'E' + d.target : t.you
-    put(
-      el('core'),
-      `<div><small>SENTINEL <b>${slot ? t.practice : m.hp}</b></small><div class="health"><i style="width:${(m.hp / 60) * 100}%"></i></div></div><div class="status">${t.targetName}　${who}<small>${t[d.state]}</small></div>`,
-    )
+    if (m.boss) {
+      put(el('core'), bossMeters(m.boss, m.displayTick, t))
+      chrono.parts.forEach((a, i) => {
+        const node = labels[i]
+        node.className = 'compass' + (onBattery(m.actors[0]) === i ? ' on' : '')
+        setText(node, a.id)
+        arena.place(node, a.pad, -2.42)
+      })
+    } else if (d) {
+      const who = d.target < 0 ? '—' : d.target ? 'E' + d.target : t.you
+      put(
+        el('core'),
+        `<div><small>SENTINEL <b>${slot ? t.practice : m.hp}</b></small><div class="health"><i style="width:${(m.hp / 60) * 100}%"></i></div></div><div class="status">${t.targetName}　${who}<small>${t[d.state]}</small></div>`,
+      )
+    }
   } else {
     const health = slot
       ? `<span class="target">${t.practice}</span>`
@@ -304,7 +323,7 @@ function hud(m: Mission) {
   labels.slice(3).forEach((node, i) => {
     const ghost = i ? relay?.blocks[m.timeline.rows[i]?.id] : undefined
     const p = m.actors[i] ?? ghost?.pose
-    node.hidden = !p || d?.deaths[m.timeline.rows[i]?.id ?? 0] !== undefined
+    node.hidden = !p || m.vitality?.deaths[m.timeline.rows[i]?.id || slot] !== undefined
     if (!p) return
     node.className = ghost ? 'ghost' : i ? 'echo' : 'player'
     setText(
@@ -320,41 +339,43 @@ function hud(m: Mission) {
   })
   setText(
     el('hint'),
-    relay
-      ? relayHint(m, t)
-      : m.strike
-        ? opportunity(m.displayTick) >= 0
-          ? t.nowFire
-          : m.displayTick >= windows[1].end
-            ? t.keep
-            : m.displayTick >= windows[0].end
-              ? t.two + ' ' + (windows[1].start / HZ).toFixed(1) + 's'
-              : t.attempt
-        : slot
-          ? `WASD ${t.move} · ${t.aim} / ${t.fire} · ${t.escape}`
-          : m.walls.length && d
-            ? d.target > 0
-              ? t.opposite.replace('{n}', String(d.target))
-              : d.firstWallTick >= 0 && m.tick - d.firstWallTick < 240
-                ? t.edge
-                : t.goal3
-            : d
-              ? cover && m.tick < 175
-                ? cover
-                : d.target > 0
-                  ? t.flank.replace('{n}', String(d.target))
-                  : m.tick < 240 && d.firstBlock < 0
-                    ? t.goal2
-                    : d.firstBlock >= 0
-                      ? t.blocked
-                      : t.goal2
-              : m.unlocked
-                ? t.shoot
-                : m.round > 1
-                  ? t.other
-                  : m.pads.some(Boolean)
-                    ? t.wait
-                    : t.goal,
+    m.boss
+      ? bossHint(m, t)
+      : relay
+        ? relayHint(m, t)
+        : m.strike
+          ? opportunity(m.displayTick) >= 0
+            ? t.nowFire
+            : m.displayTick >= windows[1].end
+              ? t.keep
+              : m.displayTick >= windows[0].end
+                ? t.two + ' ' + (windows[1].start / HZ).toFixed(1) + 's'
+                : t.attempt
+          : slot
+            ? `WASD ${t.move} · ${t.aim} / ${t.fire} · ${t.escape}`
+            : m.walls.length && d
+              ? d.target > 0
+                ? t.opposite.replace('{n}', String(d.target))
+                : d.firstWallTick >= 0 && m.tick - d.firstWallTick < 240
+                  ? t.edge
+                  : t.goal3
+              : d
+                ? cover && m.tick < 175
+                  ? cover
+                  : d.target > 0
+                    ? t.flank.replace('{n}', String(d.target))
+                    : m.tick < 240 && d.firstBlock < 0
+                      ? t.goal2
+                      : d.firstBlock >= 0
+                        ? t.blocked
+                        : t.goal2
+                : m.unlocked
+                  ? t.shoot
+                  : m.round > 1
+                    ? t.other
+                    : m.pads.some(Boolean)
+                      ? t.wait
+                      : t.goal,
   )
   setText(
     el('rewind'),
@@ -373,7 +394,7 @@ function refresh() {
   const ready = m.phase === 'ready'
   home.hidden = !ready
   game.hidden = ready
-  const progress = Math.min(1, (performance.now() - destroyedAt) / (m.relay ? 1050 : 470))
+  const progress = Math.min(1, (performance.now() - destroyedAt) / (m.relay || m.boss ? 1050 : 470))
   menu.hidden = ready || m.active || progress < 1
   el('pause').hidden = !m.active
   canvas.classList.toggle('live', m.active)
@@ -392,24 +413,27 @@ function refresh() {
         : ''
     setText(
       el('next'),
-      m.relay
+      m.boss
         ? ''
-        : m.strike
-          ? windows.map((w) => w.start / HZ + '–' + w.end / HZ + 's').join('  /  ')
-          : m.walls.length && cover && m.tick < 175
-            ? cover
-            : m.drone && m.round === 1 && m.tick < 240
-              ? t.dodge
-              : note,
+        : m.relay
+          ? ''
+          : m.strike
+            ? windows.map((w) => w.start / HZ + '–' + w.end / HZ + 's').join('  /  ')
+            : m.walls.length && cover && m.tick < 175
+              ? cover
+              : m.drone && m.round === 1 && m.tick < 240
+                ? t.dodge
+                : note,
     )
     setText(el('toggle'), 'T  ' + t.timeline + (folded ? ' ▴' : ' ▾'))
     chart(el('chart'), t, m.timeline.rows, {
-      now: m.strike || m.relay ? m.displayTick : m.elapsedTicks,
+      now: m.boss || m.strike || m.relay ? m.displayTick : m.elapsedTicks,
       sync: !!m.strike,
       relay: m.relay,
-      limit: (m.strike || m.relay) && m.phase === 'won' ? m.tick : undefined,
+      boss: m.boss,
+      limit: (m.boss || m.strike || m.relay) && m.phase === 'won' ? m.tick : undefined,
       drone: m.drone,
-      exposed: m.drone || m.strike || m.relay ? undefined : m.timeline.exposed,
+      exposed: m.boss || m.drone || m.strike || m.relay ? undefined : m.timeline.exposed,
       folded,
       practice: m.practiceSlot,
     })
@@ -445,7 +469,17 @@ menu.onclick = (e) => {
     refresh()
   }
   if (act === 'next') {
-    select(mission.strike ? 'relay' : mission.walls.length ? 'sync' : mission.cross ? 'dead' : true)
+    select(
+      mission.relay
+        ? 'chronos'
+        : mission.strike
+          ? 'relay'
+          : mission.walls.length
+            ? 'sync'
+            : mission.cross
+              ? 'dead'
+              : true,
+    )
     start()
   }
   if (act === 'change' && (!mission.paused || window.confirm(t.leave))) {

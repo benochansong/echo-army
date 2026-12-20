@@ -5,6 +5,8 @@ export type Outcome = {
   round: number
   tick: number
   actor: number
+  part?: number
+  channel?: number
   wall?: import('./walls').ContactPoint
   direction?: import('./sync').Direction
   result:

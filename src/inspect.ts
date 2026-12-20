@@ -1,3 +1,4 @@
+import { bossDetails } from './bossUI'
 import { blockText } from './relayUI'
 import { station, stations } from './relay'
 import { windows, directions, direction, isOpen } from './sync'
@@ -81,7 +82,7 @@ export class Inspector {
       `<article class="wide">
       <div class="bar"><h2>${t.inspect}</h2><button data-act="back">← ${t.back}</button></div>
       <div class="bar"><span>${t.browse}</span><span>┃ ${t.now}　┊ ${t.cursor}</span></div>
-      <canvas id="scrub"></canvas>${m.relay ? `<div class="legend">□ ${t.pad}　⚡ ${t.power}　◆ ${t.gate} ${t.gateOpen}　× ${t.routeBlock}　┄ ${t.recordedRoute}</div>` : m.strike ? `<div class="legend zoom">${t.zoom} ${[t.full, ...windows.map((w) => seconds(w.start))].map((name, i) => `<button data-act="zoom" data-zoom="${i - 1}" aria-pressed="${this.zoom === i - 1}">${name}</button>`).join(' ')}　◇ ${t.wall}　○ ${t.readyHit}　● ${t.syncHit}　★ ${t.contribution}</div>` : m.cross ? `<div class="legend">${m.walls.length ? `▨ ${t.safe}　◇ ${t.wall}　` : ''}■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
+      <canvas id="scrub"></canvas>${m.boss ? `<div class="legend">L / R ${t.disabledArm}　● ${t.coreDamage}　▲ ${t.strikeAt}　× ${t.cancelled}　△ ${t.attackTime}</div>` : m.relay ? `<div class="legend">□ ${t.pad}　⚡ ${t.power}　◆ ${t.gate} ${t.gateOpen}　× ${t.routeBlock}　┄ ${t.recordedRoute}</div>` : m.strike ? `<div class="legend zoom">${t.zoom} ${[t.full, ...windows.map((w) => seconds(w.start))].map((name, i) => `<button data-act="zoom" data-zoom="${i - 1}" aria-pressed="${this.zoom === i - 1}">${name}</button>`).join(' ')}　◇ ${t.wall}　○ ${t.readyHit}　● ${t.syncHit}　★ ${t.contribution}</div>` : m.cross ? `<div class="legend">${m.walls.length ? `▨ ${t.safe}　◇ ${t.wall}　` : ''}■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
       <div class="details">
         <canvas id="map"></canvas>
         <div class="readout"><div id="actors">${rows.map((r, i) => `<button data-row="${i}">${r.id ? 'E' + r.id : t.you}</button>`).join('')}</div>
@@ -92,19 +93,20 @@ export class Inspector {
     </article>`,
     )
     const selected = rows[this.row]
-    const death = m.drone?.deaths[selected.id],
-      ended = m.drone?.ended[selected.id]
+    const death = m.vitality?.deaths[selected.id],
+      ended = m.vitality?.ended[selected.id]
     const blocked = m.relay?.blocks[selected.id]
     const last = death ?? ended ?? (blocked ? blocked.tick - 1 : Infinity)
     chart(el('scrub'), t, rows, {
-      now: m.strike || m.relay ? m.displayTick : m.elapsedTicks,
+      now: m.boss || m.strike || m.relay ? m.displayTick : m.elapsedTicks,
       sync: !!m.strike,
       relay: m.relay,
+      boss: m.boss,
       zoom: this.zoom,
       selected: this.row,
       cursor: this.cursor,
       drone: m.drone,
-      exposed: m.drone || m.strike || m.relay ? undefined : m.timeline.exposed,
+      exposed: m.boss || m.drone || m.strike || m.relay ? undefined : m.timeline.exposed,
       limit: m.paused ? undefined : m.tick,
     })
     mapView(
@@ -122,6 +124,7 @@ export class Inspector {
         ? blocked.pose
         : selected.actual.find((h) => h.tick === this.cursor)?.wall,
       m.relay,
+      m.boss,
     )
     el('actors')
       .querySelectorAll('button')
@@ -136,7 +139,8 @@ export class Inspector {
     }
     const data = this.cursor > last ? null : inspect(selected, this.cursor)
     let text = `<strong>${seconds(this.cursor)} · ${t.tick} ${this.cursor}</strong>`
-    if (m.relay) {
+    if (m.boss) text += bossDetails(m.boss, selected, this.cursor, t)
+    else if (m.relay) {
       const r = m.relay,
         frame = r.history[this.cursor]
       if (blocked && this.cursor >= blocked.tick) text += '<div>' + blockText(blocked, t) + '</div>'

@@ -1,3 +1,4 @@
+import { Chronos, chrono } from './chronos'
 import { Relay, partitions, bodyRadius } from './relay'
 import { directions, warning, Strike, shutters, traceSync, type Hit } from './sync'
 import type { Mode } from './rules'
@@ -34,17 +35,19 @@ function move(
   cross: boolean,
   walls: readonly Wall[],
   relay = false,
+  boss = false,
 ): Pose {
   const center = cross || walls === shutters ? { x: 0, z: 0 } : CORE
-  const radius = relay ? bodyRadius : cross ? config.soldier : 0.35
+  const radius = boss ? chrono.soldier : relay ? bodyRadius : cross ? config.soldier : 0.35
   const stride = 5 / HZ / (Math.hypot(input.x, input.z) || 1)
   const edge = ARENA_HALF - radius
   const bound = (v: number) => Math.max(-edge, Math.min(edge, v))
   let x = bound(last.x + input.x * stride)
   let z = bound(last.z + input.z * stride)
+  if (boss) z = Math.max(chrono.soldier, z)
   const d = Math.hypot(x - center.x, z - center.z)
   const clearance = (cross ? config.radius : CORE_RADIUS) + radius
-  if (!relay && d < clearance) {
+  if (!boss && !relay && d < clearance) {
     x = center.x + ((x - center.x) * clearance) / d
     z = center.z + ((z - center.z) * clearance) / d
   }
@@ -64,6 +67,10 @@ function move(
 export class Mission {
   endReason?: 'DEATH' | 'TIMEOUT' | 'VICTORY'
   walls: readonly Wall[] = []
+  boss?: Chronos
+  get vitality() {
+    return this.boss ?? this.drone
+  }
   relay?: Relay
   strike?: Strike
   get displayTick() {
@@ -108,6 +115,7 @@ export class Mission {
     if (!this.canEdit(slot)) return null
     const session = new Mission(emit)
     session.slot = slot
+    if (this.boss) session.boss = new Chronos()
     if (this.relay) session.relay = new Relay()
     if (this.strike) session.strike = new Strike()
     session.cross = this.cross
@@ -129,7 +137,7 @@ export class Mission {
   }
 
   replace(slot: number, candidate: Recording, now: number) {
-    if (!this.canEdit(slot) || invalid(candidate, this.cross, this.walls)) return false
+    if (!this.canEdit(slot) || invalid(candidate, this.cross, this.walls, !!this.boss)) return false
     const frozen =
       Object.isFrozen(candidate) && candidate.every((p) => Object.isFrozen(p))
         ? candidate
@@ -174,14 +182,17 @@ export class Mission {
 
   start(
     now = 0,
-    mode: Mode = this.relay
-      ? 'relay'
-      : this.strike
-        ? 'sync'
-        : this.walls.length
-          ? 'dead'
-          : this.cross,
+    mode: Mode = this.boss
+      ? 'chronos'
+      : this.relay
+        ? 'relay'
+        : this.strike
+          ? 'sync'
+          : this.walls.length
+            ? 'dead'
+            : this.cross,
   ) {
+    this.boss = mode === 'chronos' ? new Chronos() : undefined
     this.strike = mode === 'sync' ? new Strike() : undefined
     this.relay = mode === 'relay' ? new Relay() : undefined
     this.cross = mode === true || mode === 'dead'
@@ -209,7 +220,8 @@ export class Mission {
     if (this.strike) this.strike = new Strike()
     this.endReason = undefined
     this.drone = this.cross ? new Sentinel(this.round, !!this.slot, this.walls) : undefined
-    this.hp = this.cross ? config.hp : 100
+    if (this.boss) this.boss = new Chronos(this.round, !!this.slot)
+    this.hp = this.boss ? chrono.core : this.cross ? config.hp : 100
     this.damage = { player: 0, echoes: 0 }
     this.pads = [false, false]
     this.actors = [START, ...this.tapes.map(() => START)]
@@ -328,6 +340,7 @@ export class Mission {
   step(input: Input) {
     if (this.paused || this.phase !== 'running') return
 
+    this.boss?.begin(this.tick)
     if (this.strike)
       directions.forEach((dir, index) => {
         if (warning(dir, this.tick) === HZ) this.emit({ type: 'cue', index })
@@ -341,6 +354,7 @@ export class Mission {
       this.cross,
       this.relay?.walls ?? this.walls,
       !!this.relay,
+      !!this.boss,
     )
     this.current.push(player)
     // Keep slot indices stable. Array iteration skips inactive slots.
@@ -351,11 +365,30 @@ export class Mission {
       if (this.relay) {
         const p = this.relay.restore(tape, id, this.tick)
         if (p) this.actors[i + 1] = p
-      } else if (this.tick < tape.length && this.drone?.health[id] !== 0)
+      } else if (this.tick < tape.length && this.vitality?.health[id] !== 0)
         this.actors[i + 1] = tape[this.tick]
     })
 
-    if (this.relay) {
+    if (this.boss) {
+      const boss = this.boss
+      this.timeline.record(this.tick, false)
+      const shots = boss.resolve(
+        this.tick,
+        this.actors.flatMap((p, i) => ({ p, id: i ? this.timeline.rows[i].id : this.slot })),
+        this.emit,
+      )
+      for (const shot of shots) {
+        const row = this.timeline.rows.find((r) => (r.id || this.slot) === shot.actor)!
+        row.actual.push(shot)
+        if (shot.part === 1) this.damage[row.id ? 'echoes' : 'player'] += shot.damage
+      }
+      this.hp = boss.hp[1]
+      this.tapes.forEach((r, i) => {
+        const id = this.timeline.rows[i + 1].id
+        if (r.length < DURATION && r.length === this.tick + 1 && boss.health[id])
+          boss.ended[id] = this.tick
+      })
+    } else if (this.relay) {
       this.timeline.record(this.tick, false)
       this.relay.update(
         this.actors.flatMap((p, i) => ({ p, id: i ? this.timeline.rows[i].id : this.slot })),
@@ -397,13 +430,13 @@ export class Mission {
       })
     }
     this.tick++
-    if (this.hp === 0 || ((this.strike?.winner || this.relay?.won) && !this.slot)) {
+    if ((!this.slot && this.hp === 0) || ((this.strike?.winner || this.relay?.won) && !this.slot)) {
       this.backup = undefined
       this.endReason = 'VICTORY'
       this.phase = 'won'
       this.emit({ type: 'won' })
-    } else if (this.drone?.health[0] === 0 || this.tick === DURATION) {
-      this.endReason = this.drone?.health[0] === 0 ? 'DEATH' : 'TIMEOUT'
+    } else if (this.vitality?.health[0] === 0 || this.tick === DURATION) {
+      this.endReason = this.vitality?.health[0] === 0 ? 'DEATH' : 'TIMEOUT'
       this.backup = undefined
       if (this.slot) {
         this.timeline.seal()

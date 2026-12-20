@@ -1,3 +1,4 @@
+import { chrono, schedule, type Chronos } from './chronos'
 import { drawPower, drawOccupancy } from './relayChart'
 import { type Relay, stations, gates, stationRadius, chargeTime } from './relay'
 import { shutters, windows, directions, circles, isOpen, type Direction } from './sync'
@@ -58,6 +59,8 @@ function surface(canvas: HTMLCanvasElement, h: number) {
   return { c, w }
 }
 type Options = {
+  boss?: Chronos
+  bossPreviews?: (Chronos | undefined)[]
   relay?: Relay
   previews?: (Relay | undefined)[]
   sync?: boolean
@@ -81,7 +84,8 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
     scaleHeight +
     (folded
       ? 0
-      : rows.length * lane + (opts.sync || opts.relay ? 36 : opts.drone ? 21 : exposed ? 17 : 3))
+      : rows.length * lane +
+        (opts.boss ? 48 : opts.sync || opts.relay ? 36 : opts.drone ? 21 : exposed ? 17 : 3))
   const { c, w } = surface(canvas, h)
   const zoom = opts.sync ? windows[opts.zoom ?? -1] : undefined
   const start = zoom ? zoom.start - 15 : 0,
@@ -122,7 +126,9 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
   if (!folded) {
     rows.forEach(({ id, actions, actual, poses }, i) => {
       const actor = id || opts.practice || 0
-      const death = opts.drone?.deaths[actor]
+      const boss = opts.bossPreviews?.[i] ?? opts.boss
+      const vitality = boss ?? opts.drone
+      const death = vitality?.deaths[actor]
       const stop = death === undefined ? DURATION : death + 1
       const relay = opts.previews?.[i] ?? opts.relay
       const end = Math.min(limit, stop, relay?.blocks[actor]?.tick ?? Infinity)
@@ -138,10 +144,10 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         8,
         center,
       )
-      if (opts.drone) {
-        const hp = opts.drone.health[actor]
-        const flash = opts.drone.impacts.some(
-          (h) => h.targetId === actor && opts.drone!.history.length - h.tick <= 10,
+      if (vitality && !opts.names) {
+        const hp = vitality.health[actor]
+        const flash = vitality.impacts.some(
+          (h) => h.targetId === actor && vitality.history.length - h.tick <= 10,
         )
         if (flash) {
           c.fillStyle = '#ff624756'
@@ -149,11 +155,7 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         }
         c.fillStyle = hp <= 25 ? '#ff9279' : dim
         c.fillText(
-          opts.drone.ended[actor] !== undefined
-            ? '∅'
-            : hp === 0
-              ? '†'
-              : (hp === 25 ? '! ' : '') + hp,
+          vitality.ended[actor] !== undefined ? '∅' : hp === 0 ? '†' : (hp === 25 ? '! ' : '') + hp,
           52,
           center,
         )
@@ -216,7 +218,7 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         }
       }
       if (relay) drawOccupancy(c, pos, relay, actor, poses, center, end, color)
-      else if (!opts.sync && !opts.drone && !opts.cross)
+      else if (!boss && !opts.sync && !opts.drone && !opts.cross)
         actions.pads.forEach((spans, j) => bars(spans, center - 6, 12, color, j ? 'B' : 'A'))
       bars(actions.moving, y + lane - 3, 2, '#d5efff')
       for (const tick of actions.shots) {
@@ -226,12 +228,19 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         c.fillStyle = '#fff'
         c.fillRect(pos(tick), y + 1, 1.5, lane - 6)
       }
-      for (const hit of opts.drone?.impacts ?? [])
+      for (const hit of vitality?.impacts ?? [])
         if (hit.targetId === (id || opts.practice || 0)) {
           c.fillStyle = '#ff385e'
           c.fillText('×', pos(hit.tick) - 3, center)
         }
-      for (const shot of actual) {
+      for (const shot of boss && opts.names
+        ? boss.shots.filter((s) => s.actor === actor)
+        : actual) {
+        if (boss && shot.damage && shot.part !== 1) {
+          c.fillStyle = yellow
+          c.fillText(chrono.parts[shot.part!].id, pos(shot.tick) - 3, center)
+          continue
+        }
         if (opts.sync) {
           const mark = {
             outside: '×',
@@ -289,6 +298,27 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
       }
       c.restore()
     })
+    if (opts.boss) {
+      const b = opts.boss
+      ;[b.disabled[0], b.exposures, b.disabled[2], b.repairs].forEach((spans, i) => {
+        const y = h - 42 + 12 * i
+        c.fillStyle = [aqua, '#ff8554', aqua, yellow][i]
+        c.fillText(['L', 'C', 'R', t.repairing][i], 8, y)
+        for (const s of spans) c.fillRect(pos(s.start), y - 3, pos(s.end) - pos(s.start), 6)
+      })
+      for (const e of schedule) {
+        const a = b.attacks.find((a) => a.tick === e.tick)
+        if (!a && b.winTick !== undefined) continue
+        const x = pos(e.tick),
+          y = h - 42 + 12 * e.i
+        c.fillStyle = a?.canceled ? '#fff' : a ? '#ff5062' : dim
+        c.strokeStyle = '#09131d'
+        c.lineWidth = 2
+        const mark = a?.canceled ? '×' : a ? '▲' : '△'
+        c.strokeText(mark, x - 4, y)
+        c.fillText(mark, x - 4, y)
+      }
+    }
     if (opts.relay) drawPower(c, pos, opts.relay, h)
     if (opts.sync) {
       directions.forEach((d, i) => {
@@ -378,6 +408,7 @@ export function mapView(
   walls: readonly Wall[] = drone && drone !== true ? drone.walls : [],
   block?: Point,
   relay?: Relay,
+  boss?: Chronos,
 ) {
   const { c, w } = surface(canvas, canvas.clientWidth)
   const u = w / 24,
@@ -406,7 +437,31 @@ export function mapView(
     c.fillStyle = 'white'
     if (!relay) c.fillText(b.id, pos((b.x0 + b.x1) / 2), pos((b.z0 + b.z1) / 2))
   }
-  if (relay) {
+  if (boss) {
+    const frame = boss.history[tick]
+    chrono.parts.forEach((a, i) => {
+      const warn =
+        frame?.warnings.includes(i) ||
+        boss.attacks.some((e) => e.i === i && e.tick === tick && !e.canceled)
+      if (warn) {
+        c.fillStyle = '#ff4c5a88'
+        if (i === 1) c.fillRect(pos(-chrono.wave), pos(0), 2 * chrono.wave * u, 12 * u)
+        else {
+          c.beginPath()
+          c.arc(pos(a.x), pos(a.pad.z), chrono.slam * u, 0, Math.PI * 2)
+          c.fill()
+        }
+      }
+      for (const p of [a.pad, a]) {
+        c.fillStyle = p === a ? (frame?.hp[i] === 0 ? '#344159' : '#e6444d') : '#27536d'
+        c.beginPath()
+        c.arc(pos(p.x), pos(p.z), (p === a ? a.r : chrono.pad) * u, 0, Math.PI * 2)
+        c.fill()
+        c.fillStyle = 'white'
+        c.fillText(a.id, pos(p.x), pos(p.z))
+      }
+    })
+  } else if (relay) {
     stations.forEach((p, i) => {
       const n = frame?.charge[i] ?? 0
       c.fillStyle = n === chargeTime ? aqua : '#334966'

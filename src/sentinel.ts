@@ -52,11 +52,13 @@ export function laserHits(angle: number, p: Point, walls: readonly Wall[] = []) 
   )
 }
 export type Candidate = { id: number; p: Pose; distance: number | null }
-export class Sentinel {
+export abstract class Vitality {
+  abstract history: unknown[]
+  impacts: Impact[] = []
   constructor(
     readonly round = 1,
     readonly practice = false,
-    readonly walls: readonly Wall[] = [],
+    private readonly hitDamage = 25,
   ) {}
   readonly health = Array<number>(6).fill(100)
   readonly deaths: (number | undefined)[] = []
@@ -68,7 +70,7 @@ export class Sentinel {
     const before = this.health[id]
     if (!before || this.ended[id] !== undefined || this.delivered.has(key)) return
     this.delivered.add(key)
-    const damage = this.practice ? 0 : Math.min(before, 25)
+    const damage = this.practice ? 0 : Math.min(before, this.hitDamage)
     const after = (this.health[id] = before - damage)
     const event = { ...contact, round: this.round, before, after, damage }
     this.impacts.push(event)
@@ -81,6 +83,15 @@ export class Sentinel {
     for (const hit of this.impacts) if (hit.targetId === id && hit.tick <= tick) hp = hit.after
     return hp
   }
+}
+export class Sentinel extends Vitality {
+  constructor(
+    round = 1,
+    practice = false,
+    readonly walls: readonly Wall[] = [],
+  ) {
+    super(round, practice)
+  }
   readonly coverTicks = Array<number>(6).fill(0)
   firstWallTick = -1
   angle = 0
@@ -91,7 +102,7 @@ export class Sentinel {
   lastFire = -1
   attackId = 0
   history: Snapshot[] = []
-  impacts: Impact[] = []
+
   attention: number[] = []
   firstBlock = -1
   spans: { start: number; end: number; target: number; state: State }[] = []

@@ -38,6 +38,13 @@ export class Sound {
   }
   play(event: Signal) {
     switch (event.type) {
+      case 'alarm':
+        if (event.phase === 2) this.tone(860, 1400, 0.32, 'triangle')
+        else this.tone(event.wave ? 450 : 320, 650, 0.29)
+        break
+      case 'slam':
+        this.tone(110, 26, 0.38, 'sawtooth')
+        break
       case 'gate':
         this.tone(170, 45, 0.24, 'sawtooth')
         break

@@ -48,7 +48,7 @@ export const layout = `
     <main>
       <div class="kicker"><i class="stripes"></i><span id="mission"></span><em></em><span id="name"></span></div>
       <h1>${title}</h1>
-      <div id="missions"><button id="twin">01　TWIN LOCK</button><button id="cross">02　CROSS FIRE</button><button id="dead">03　DEAD ANGLE</button><button id="sync">03B　SYNC STRIKE</button><button id="relay">04　RELAY</button></div><p id="goal"></p>
+      <div id="missions"><button id="twin">01　TWIN LOCK</button><button id="cross">02　CROSS FIRE</button><button id="dead">03　DEAD ANGLE</button><button id="sync">03B　SYNC STRIKE</button><button id="relay">04　RELAY</button><button id="chronos">05　CHRONOS</button></div><p id="goal"></p>
  <div id="guide" hidden><b id="opportunities"></b><details><summary></summary><p></p></details></div>
       <button id="start" class="primary"><span></span>${icon('next')}</button>
     </main>
