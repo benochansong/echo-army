@@ -23,6 +23,7 @@ export type Shot = {
 }
 export type Signal =
   | { type: 'warning' | 'laser' }
+  | { type: 'death'; event: import('./sentinel').Impact }
   | { type: 'impact'; event: import('./sentinel').Impact }
   | { type: 'shot'; shot: Shot }
   | {
@@ -37,7 +38,11 @@ export type Signal =
         | 'won'
         | 'lost'
     }
-export type Recording = readonly Pose[]
+// Legacy 900-sample arrays have no metadata and represent a timeout.
+export type Recording = readonly Pose[] & {
+  readonly endReason?: 'TIMEOUT' | 'DEATH'
+  readonly lastActionTick?: number
+}
 export const START: Pose = Object.freeze({ x: 0, z: 8, dx: 0, dz: -1, fired: false })
 
 export function onPad(p: Point, index: number) {

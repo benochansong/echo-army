@@ -50,6 +50,7 @@ function move(last: Pose, input: Input, fired: boolean, cross: boolean): Pose {
 }
 
 export class Mission {
+  endReason?: 'DEATH' | 'TIMEOUT' | 'VICTORY'
   cross = false
   drone?: Sentinel
   phase: Phase = 'ready'
@@ -132,7 +133,7 @@ export class Mission {
 
   // A win stops at the instant of the shot. Timeouts reach the 15 s boundary.
   get elapsedTicks() {
-    return this.phase === 'won' ? this.tick - 1 : this.tick
+    return this.phase === 'won' || this.endReason === 'DEATH' ? this.tick - 1 : this.tick
   }
   get unlocked() {
     return this.pads[0] && this.pads[1]
@@ -165,7 +166,8 @@ export class Mission {
     this.phase = 'running'
     this.round = this.tapes.length + (this.slot ? 2 : 1)
     this.tick = this.rewindLeft = this.nextShot = 0
-    this.drone = this.cross ? new Sentinel() : undefined
+    this.endReason = undefined
+    this.drone = this.cross ? new Sentinel(this.round, !!this.slot) : undefined
     this.hp = this.cross ? config.hp : 100
     this.damage = { player: 0, echoes: 0 }
     this.pads = [false, false]
@@ -208,7 +210,8 @@ export class Mission {
   }
 
   private crossCombat(d: Sentinel) {
-    const actors = this.actors.map((p, i) => ({
+    const actors = this.actors.flatMap((p, i) => ({
+      i,
       p,
       id: i ? this.timeline.rows[i].id : this.slot,
       distance: p.fired ? intersect(p) : null,
@@ -216,7 +219,7 @@ export class Mission {
     d.track(this.tick, actors)
     this.timeline.record(this.tick, false)
     // Fixed attribution order matches Twin Lock: controlled soldier first, then ascending echo ID.
-    actors.forEach(({ p, id, distance }, i) => {
+    actors.forEach(({ p, id, distance, i }) => {
       if (!p.fired) return
       const hit = distance === null ? 'miss' : weak(d.angle, p) ? 'weak' : 'armor'
       if (hit === 'armor' && d.firstBlock < 0) d.firstBlock = this.tick
@@ -235,6 +238,16 @@ export class Mission {
       this.emit({ type: 'shot', shot: { actor: i, origin: p, distance: distance ?? 36, hit } })
     })
     d.finish(this.tick, this.hp, actors, this.emit)
+    for (const { id, i } of actors) {
+      if (
+        i &&
+        d.health[id] > 0 &&
+        this.tick + 1 === this.tapes[i - 1].length &&
+        this.tick + 1 < DURATION
+      )
+        d.ended[id] = this.tick
+      if (!d.health[id] || d.ended[id] !== undefined) delete d.threats[id]
+    }
   }
   step(input: Input) {
     if (this.paused || this.phase !== 'running') return
@@ -243,7 +256,14 @@ export class Mission {
     if (fired) this.nextShot = this.tick + 12
     const player = move(this.actors[0], input, fired, this.cross)
     this.current.push(player)
-    this.actors = [player, ...this.tapes.map((tape) => tape[this.tick])]
+    // Keep slot indices stable. Array iteration skips inactive slots.
+    this.actors = new Array<Pose>(this.tapes.length + 1)
+    this.actors[0] = player
+    this.tapes.forEach((tape, i) => {
+      const id = this.timeline.rows[i + 1].id
+      if (this.tick < tape.length && this.drone?.health[id] !== 0)
+        this.actors[i + 1] = tape[this.tick]
+    })
 
     if (this.drone) this.crossCombat(this.drone)
     else {
@@ -281,19 +301,22 @@ export class Mission {
     this.tick++
     if (this.hp === 0) {
       this.backup = undefined
+      this.endReason = 'VICTORY'
       this.phase = 'won'
       this.emit({ type: 'won' })
-    } else if (this.tick === DURATION) {
+    } else if (this.drone?.health[0] === 0 || this.tick === DURATION) {
+      this.endReason = this.drone?.health[0] === 0 ? 'DEATH' : 'TIMEOUT'
       this.backup = undefined
       if (this.slot) {
         this.timeline.seal()
         this.phase = 'compare'
         this.emit({ type: 'complete' })
       } else if (this.round === MAX_ROUNDS) {
+        this.timeline.seal(this.endReason)
         this.phase = 'lost'
         this.emit({ type: 'lost' })
       } else {
-        this.tapes.push(this.timeline.seal())
+        this.tapes.push(this.timeline.seal(this.endReason))
         this.phase = 'rewind'
         this.rewindLeft = REWIND
         this.emit({ type: 'rewind' })

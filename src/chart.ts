@@ -69,7 +69,11 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
   }
   c.textAlign = 'left'
   if (!folded) {
-    rows.forEach(({ id, actions, actual }, i) => {
+    rows.forEach(({ id, actions, actual, poses }, i) => {
+      const actor = id || opts.practice || 0
+      const death = opts.drone?.deaths[actor]
+      const stop = death === undefined ? DURATION : death + 1
+      const end = Math.min(limit, stop)
       const y = scaleHeight + i * lane,
         center = y + lane / 2
       const color = opts.names ? (i ? yellow : aqua) : id ? aqua : yellow
@@ -82,11 +86,48 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         8,
         center,
       )
+      if (opts.drone) {
+        const hp = opts.drone.health[actor]
+        const flash = opts.drone.impacts.some(
+          (h) => h.targetId === actor && opts.drone!.history.length - h.tick <= 10,
+        )
+        if (flash) {
+          c.fillStyle = '#ff624756'
+          c.fillRect(0, y, w, lane - 1)
+        }
+        c.fillStyle = hp <= 25 ? '#ff9279' : dim
+        c.fillText(
+          opts.drone.ended[actor] !== undefined
+            ? '∅'
+            : hp === 0
+              ? '†'
+              : (hp === 25 ? '! ' : '') + hp,
+          52,
+          center,
+        )
+      }
+      const sourceEnd = poses.endReason === 'DEATH' ? poses.length : DURATION
+      const cut = Math.min(stop, sourceEnd)
+      if (cut < DURATION) {
+        c.save()
+        c.beginPath()
+        c.rect(pos(cut), y, pos(DURATION) - pos(cut), lane - 1)
+        c.clip()
+        c.strokeStyle = '#43617a88'
+        c.lineWidth = 1
+        c.beginPath()
+        for (let x = pos(cut); x < w + lane; x += 8) {
+          c.moveTo(x, y)
+          c.lineTo(x - lane, y + lane)
+        }
+        c.stroke()
+        c.restore()
+      }
       const bars = (spans: Span[], top: number, size: number, fill: string, label?: string) => {
         for (const span of spans) {
-          if (span.start >= limit) break
+          if (span.start >= end) break
           const x = pos(span.start),
-            length = Math.max(1, pos(Math.min(span.end, limit)) - x)
+            length = Math.max(1, pos(Math.min(span.end, end)) - x)
           c.fillStyle = fill
           c.fillRect(x, top, length, size)
           if (label && length >= 9) {
@@ -99,7 +140,7 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         actions.pads.forEach((spans, j) => bars(spans, center - 6, 12, color, j ? 'B' : 'A'))
       bars(actions.moving, y + lane - 3, 2, '#d5efff')
       for (const tick of actions.shots) {
-        if (tick >= limit) break
+        if (tick >= end) break
         c.fillStyle = '#061b27'
         c.fillRect(pos(tick) - 1, y + 1, 3, lane - 6)
         c.fillStyle = '#fff'
@@ -136,6 +177,15 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
           c.fill()
         }
       }
+      if (poses.endReason === 'DEATH') {
+        c.fillStyle = aqua
+        c.fillRect(pos(poses.length) - 1, y, 2, lane)
+      }
+      if (death !== undefined) {
+        c.fillStyle = '#ff655e'
+        c.fillRect(pos(death) - 1, y, 2, lane)
+        c.fillText('†', pos(death) + 3, center)
+      }
     })
     if (opts.drone) {
       c.fillStyle = '#ff8377'
@@ -153,7 +203,8 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
                 : '#364a65'
         c.fillRect(x, h - 19, Math.max(3, size - 1), 17)
         c.fillStyle = 'white'
-        if (size > 19) c.fillText(s.target ? 'E' + s.target : t.you, x + 2, h - 10)
+        if (size > 19)
+          c.fillText(s.target < 0 ? '—' : s.target ? 'E' + s.target : t.you, x + 2, h - 10)
         if (s.state === 'DESTROYED') c.fillText('★', x - 5, h - 10)
       }
     }

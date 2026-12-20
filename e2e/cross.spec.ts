@@ -20,9 +20,11 @@ test('record a decoy, cancel training, flank and return to mission select', asyn
   if (process.env.ECHO_SHOTS) await p.screenshot({ path: '.tmp/lock.png' })
   await jump(600)
   await expect(p.locator('#game')).toHaveClass(/touched/)
-  await jump(13200)
+  await jump(6020)
+  await expect(p.locator('#rewind')).toContainText('7.80')
+  await expect(p.locator('#training')).toContainText('0')
   await p.mouse.up()
-  await jump(600)
+  await jump(597)
   await p.keyboard.down('d')
   await jump(1000)
   await p.keyboard.up('d')
@@ -37,6 +39,7 @@ test('record a decoy, cancel training, flank and return to mission select', asyn
   await act('edit')
   await jump(18000)
   await expect(p.locator('#metrics')).toContainText('On target')
+  await expect(p.locator('#metrics')).toContainText('7.80')
   await act('cancel')
   await act('back')
   await p.click('#lang')
@@ -71,7 +74,7 @@ test('six soldiers and a drone fit three screens', async ({ page: p }) => {
   await p.goto('/')
   await p.click('#cross')
   await p.click('#start')
-  await p.clock.fastForward(78000)
+  await p.clock.fastForward(42084)
   for (const [width, height] of [
     [1024, 768],
     [1280, 720],

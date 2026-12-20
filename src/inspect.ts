@@ -9,9 +9,21 @@ export const legend = (t: Text) =>
 export function results(m: Mission, t: Text) {
   const drone = m.drone
   if (drone)
-    return `<table id="results"><thead><tr>${[t.shooter, t.armor, t.weak, t.damage, t.attention, t.laser, t.kill].map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${m.timeline.rows
+    return `<table id="results" class="survival"><thead><tr>${[t.shooter, t.armor, t.weak, t.damage, t.attention, t.laser, t.kill, t.taken, t.hp, t.last, t.reason].map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${m.timeline.rows
       .map((r) => {
         const a = stats(r)
+        const death = drone.deaths[r.id],
+          ended = drone.ended[r.id]
+        const reason =
+          death !== undefined
+            ? t.dead
+            : ended !== undefined
+              ? t.ended
+              : m.phase === 'won'
+                ? t.won
+                : m.endReason === 'TIMEOUT'
+                  ? t.timeout
+                  : t.stoppedLoop
         return (
           '<tr>' +
           [
@@ -22,6 +34,10 @@ export function results(m: Mission, t: Text) {
             seconds(drone.attention[r.id] ?? 0),
             drone.impacts.filter((h) => h.targetId === r.id).length,
             seconds(a.kill),
+            100 - drone.health[r.id],
+            drone.health[r.id],
+            seconds(death ?? ended ?? m.tick - 1),
+            reason,
           ]
             .map((v) => '<td>' + v + '</td>')
             .join('') +
@@ -53,7 +69,7 @@ export class Inspector {
       `<article class="wide">
       <div class="bar"><h2>${t.inspect}</h2><button data-act="back">← ${t.back}</button></div>
       <div class="bar"><span>${t.browse}</span><span>┃ ${t.now}　┊ ${t.cursor}</span></div>
-      <canvas id="scrub"></canvas>${m.cross ? `<div class="legend">■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
+      <canvas id="scrub"></canvas>${m.cross ? `<div class="legend">■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
       <div class="details">
         <canvas id="map"></canvas>
         <div class="readout"><div id="actors">${rows.map((r, i) => `<button data-row="${i}">${r.id ? 'E' + r.id : t.you}</button>`).join('')}</div>
@@ -64,6 +80,9 @@ export class Inspector {
     </article>`,
     )
     const selected = rows[this.row]
+    const death = m.drone?.deaths[selected.id],
+      ended = m.drone?.ended[selected.id]
+    const last = death ?? ended ?? Infinity
     chart(el('scrub'), t, rows, {
       now: m.elapsedTicks,
       selected: this.row,
@@ -75,7 +94,12 @@ export class Inspector {
     mapView(
       el('map'),
       this.cursor,
-      [{ poses: m.paused ? selected.poses : selected.poses.slice(0, m.tick), echo: !!selected.id }],
+      [
+        {
+          poses: selected.poses.slice(0, Math.min(last + 1, m.paused ? 900 : m.tick)),
+          echo: !!selected.id,
+        },
+      ],
       m.drone,
     )
     el('actors')
@@ -89,7 +113,7 @@ export class Inspector {
         `<span>${reason}</span><button data-act="edit" ${id ? '' : 'disabled'}>${id ? t.edit.replace('{n}', String(id)) : t.again}</button>`,
       )
     }
-    const data = inspect(selected, this.cursor)
+    const data = this.cursor > last ? null : inspect(selected, this.cursor)
     let text = `<strong>${seconds(this.cursor)} · ${t.tick} ${this.cursor}</strong>`
     if (data) {
       const { pose: p, pad, result } = data
@@ -99,9 +123,19 @@ export class Inspector {
       <div>${t.shot} <b>${result ? t[result] : '—'}</b></div>`
     } else text += '<p>' + t.unrecorded + '</p>'
     if (m.drone) {
+      const health = m.drone.healthAt(selected.id, this.cursor)
+      const reason =
+        this.cursor >= last
+          ? death !== undefined
+            ? t.dead
+            : t.ended
+          : selected.poses.endReason === 'DEATH'
+            ? t.signal.replace('{s}', ((selected.poses.length - 1) / 60).toFixed(2))
+            : ''
+      text += `<div class="vitals">${t.hp} <b>${reason}　${this.cursor > last ? '—' : (health ?? t.unknown)}</b></div>`
       const snap = m.drone.history[this.cursor]
       const hit = m.drone.impacts.some((e) => e.tick === this.cursor && e.targetId === selected.id)
-      text += `<div>SENTINEL <b>${snap ? [t[snap.state], snap.target ? 'E' + snap.target : t.you, snap.hp, hit ? '× ' + t.laser : ''].join('　') : t.unknown}</b></div>`
+      text += `<div>SENTINEL <b>${snap ? [t[snap.state], snap.target < 0 ? '—' : snap.target ? 'E' + snap.target : t.you, snap.hp, hit ? '× ' + t.laser : ''].join('　') : t.unknown}</b></div>`
     }
     put(el('details'), text)
   }

@@ -72,7 +72,7 @@ function signal(event: Signal) {
     inspector.row = inspector.cursor = 0
   }
   if (['rewind', 'round', 'won', 'lost'].includes(event.type)) clearInput()
-  audio.play(event)
+  if (event.type !== 'impact' || event.event.targetId === 0) audio.play(event)
 }
 
 function practiceSignal(event: Signal) {
@@ -170,9 +170,28 @@ function hud(m: Mission) {
   const d = m.drone
   el('training').hidden = !d
   labels.slice(0, 3).forEach((n) => (n.hidden = !!d))
-  game.classList.toggle('touched', !!d && m.tick - (d.impacts.at(-1)?.tick ?? -99) < 11)
+  const recent = d?.impacts.find((h) => h.targetId === slot && m.tick - h.tick <= 10)
+  game.classList.toggle('touched', !!recent)
+  if (recent) {
+    const p = m.recording[recent.tick]
+    game.style.setProperty('--bearing', Math.atan2(-p.x, p.z) + 'rad')
+  }
+  const newest = m.recordings.at(-1)
+  const cover =
+    newest?.endReason === 'DEATH'
+      ? t.cover
+          .replace('{n}', String(m.recordings.length))
+          .replace('{s}', ((newest.length - 1) / HZ).toFixed(2))
+      : ''
   if (d) {
-    setText(el('training'), t.training)
+    const hp = d.health[0]
+    el('training').classList.toggle('low', !slot && hp <= 25)
+    put(
+      el('training'),
+      slot
+        ? t.training
+        : `<div><span>${hp === 0 ? t.dead : hp <= 25 ? '⚠ ' + t.critical : t.hp}</span><b>${hp}</b></div><div class="hpCells">${[0, 25, 50, 75].map((v) => '<i class="' + (hp > v ? 'lit' : '') + '"></i>').join('')}</div>`,
+    )
     const who = d.target < 0 ? '—' : d.target ? 'E' + d.target : t.you
     put(
       el('core'),
@@ -200,7 +219,7 @@ function hud(m: Mission) {
   }
   labels.slice(3).forEach((node, i) => {
     const p = m.actors[i]
-    node.hidden = !p
+    node.hidden = !p || d?.deaths[m.timeline.rows[i]?.id ?? 0] !== undefined
     if (!p) return
     node.className = i ? 'echo' : 'player'
     setText(node, i ? 'E' + m.timeline.rows[i].id : slot ? '▼ E' + slot : '▼')
@@ -216,13 +235,15 @@ function hud(m: Mission) {
     slot
       ? `WASD ${t.move} · ${t.aim} / ${t.fire} · ${t.escape}`
       : d
-        ? d.target > 0
-          ? t.flank.replace('{n}', String(d.target))
-          : m.round === 2 && m.tick < 180
-            ? t.lure
-            : d.firstBlock >= 0
-              ? t.blocked
-              : t.goal2
+        ? cover && m.tick < 175
+          ? cover
+          : d.target > 0
+            ? t.flank.replace('{n}', String(d.target))
+            : m.tick < 240 && d.firstBlock < 0
+              ? t.goal2
+              : d.firstBlock >= 0
+                ? t.blocked
+                : t.goal2
         : m.unlocked
           ? t.shoot
           : m.round > 1
@@ -231,8 +252,8 @@ function hud(m: Mission) {
               ? t.wait
               : t.goal,
   )
-  setText(el('rewind'), d && m.round === 1 ? t.lure : '◀◀  ' + t.rewind)
-  el('rewind').classList.toggle('lure', !!d && m.round === 1)
+  setText(el('rewind'), cover || (d && m.round === 1 ? t.lure : '◀◀  ' + t.rewind))
+  el('rewind').classList.toggle('lure', !!cover || (!!d && m.round === 1))
   el('rewind').hidden = m.phase !== 'rewind'
 }
 let lastTick = -1,
@@ -251,7 +272,7 @@ function refresh() {
   if (!menu.hidden) showMenu(m)
   if (ready) intro.draw(renderer, innerWidth / innerHeight)
   else {
-    const burst = m.timeline.nextBurst(m.tick)
+    const burst = m.timeline.nextBurst(m.tick, m.drone?.deaths)
     const note = burst
       ? t.burst
           .replace('{n}', String(burst.id))
@@ -259,7 +280,7 @@ function refresh() {
       : m.round === 1 && m.tick < 300
         ? t.firstLoop
         : ''
-    setText(el('next'), note)
+    setText(el('next'), m.drone && m.round === 1 && m.tick < 240 ? t.dodge : note)
     setText(el('toggle'), 'T  ' + t.timeline + (folded ? ' ▴' : ' ▾'))
     chart(el('chart'), t, m.timeline.rows, {
       now: m.elapsedTicks,
@@ -433,6 +454,7 @@ function frame(now: number) {
   m.advance(now, sample)
   if (
     (m.phase === 'won' && menu.hidden) ||
+    (m.phase === 'rewind' && !m.paused) ||
     m.tick !== lastTick ||
     m.round !== lastRound ||
     m.prepLeft !== lastPrep

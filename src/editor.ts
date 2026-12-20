@@ -61,7 +61,15 @@ export class Editor {
       [{ poses: rows[0].poses, dashed: true, echo: true }, { poses: rows[1].poses }],
       this.main.cross ? true : undefined,
     )
-    setText(el('compareTime'), seconds(this.cursor) + ' · ' + t.tick + ' ' + this.cursor)
+    setText(
+      el('compareTime'),
+      seconds(this.cursor) +
+        ' · ' +
+        t.tick +
+        ' ' +
+        this.cursor +
+        (rows[0].poses[this.cursor] ? '' : ' · ' + t.original + ' ' + t.unrecorded),
+    )
   }
   render(t: Text) {
     const p = this.session
@@ -95,7 +103,7 @@ export class Editor {
     const names = [t.original, t.candidate.toUpperCase()]
     const table = this.diff
       ? `<table id="metrics">
-      <thead><tr>${(p.cross ? ['', t.firstShot, t.shots, t.contacts] : ['', 'A', 'B', t.firstShot, t.shots, t.both]).map((s) => '<th>' + s + '</th>').join('')}</tr></thead><tbody>
+      <thead><tr>${(p.cross ? ['', t.firstShot, t.shots, t.contacts, t.last] : ['', 'A', 'B', t.firstShot, t.shots, t.both]).map((s) => '<th>' + s + '</th>').join('')}</tr></thead><tbody>
       ${this.diff.metrics
         .map(
           (r, i) =>
@@ -104,7 +112,7 @@ export class Editor {
                 ? ''
                 : `<td>${seconds(r.a)}</td>
         <td>${seconds(r.b)}</td>`
-            }<td>${seconds(r.first)}</td><td>${r.count}</td><td>${p.cross ? r.contacts : seconds(r.both)}</td></tr>`,
+            }<td>${seconds(r.first)}</td><td>${r.count}</td><td>${p.cross ? r.contacts : seconds(r.both)}</td>${p.cross ? '<td>' + seconds(this.diff!.rows[i].poses.length - 1) + '</td>' : ''}</tr>`,
         )
         .join('')}
       </tbody></table>`

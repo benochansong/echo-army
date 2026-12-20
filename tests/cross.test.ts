@@ -33,7 +33,10 @@ it.each([30, 60, 120])('real movement flanks E1 at %i fps', (fps) => {
   const m = game()
   for (let frame = 1; frame <= fps * 22; frame++)
     m.advance((frame * 1000) / fps, () => (m.round === 1 ? bait : flank(m.tick)))
-  expect(m.recordings[0].filter((p) => p.fired)).toHaveLength(75)
+  expect(m.recordings[0].filter((p) => p.fired)).toHaveLength(40)
+  expect(m.recordings[0]).toHaveLength(469)
+  expect(m.drone!.health.slice(0, 2)).toEqual([100, 25])
+  expect(m.drone!.deaths).toEqual([])
   expect(m.timeline.rows[0].actual.map((s) => s.tick)).toEqual([300, 312, 324, 336, 348, 360])
   expect(m.recording.every((p) => Math.hypot(p.x, p.z) >= 1.9 - 1e-9)).toBe(true)
   expect(m.recording[300].z).toBeCloseTo(-6)
@@ -76,7 +79,11 @@ it('locks at 60, fires once at 105 and can be dodged', () => {
     const d = m.drone!
     expect(d.history.slice(60, 105).every((h) => h.state === 'LOCK' && h.angle === 0)).toBe(true)
     expect(d.history[105].state).toBe('FIRE')
-    expect(d.impacts).toEqual(dodge ? [] : [{ tick: 105, attackId: 1, targetId: 0 }])
+    expect(d.impacts).toEqual(
+      dodge
+        ? []
+        : [{ tick: 105, attackId: 1, targetId: 0, round: 1, before: 100, after: 75, damage: 25 }],
+    )
     expect(d.history.slice(106, 181).every((h) => h.state === 'RECOVER')).toBe(true)
     expect(d.history[181].state).toBe('LOCK')
     expect(d.attackId).toBe(1)
@@ -84,7 +91,7 @@ it('locks at 60, fires once at 105 and can be dodged', () => {
 })
 it('fixed poses destroy before scheduled fire and cap simultaneous damage', () => {
   const m = game()
-  m.advance(15600, () => bait)
+  m.advance((505 * 1000) / 60, () => bait)
   for (let i = 0; i <= 105; i++) {
     if (i === 105) {
       m.actors[0] = { ...START, z: -6 }
@@ -98,8 +105,8 @@ it('fixed poses destroy before scheduled fire and cap simultaneous damage', () =
 })
 it('practice, cancellation, compare, replacement and undo isolate AI during lock', () => {
   const m = game()
-  m.advance(31200, () => bait)
-  m.advance(32500, () => idle)
+  m.advance((1010 * 1000) / 60, () => bait)
+  m.advance((1088 * 1000) / 60, () => idle)
   m.pause()
   const snap = JSON.stringify(m)
   const first = m.recordings[0]
@@ -109,7 +116,7 @@ it('practice, cancellation, compare, replacement and undo isolate AI during lock
   expect(p.recording.length).toBe(900)
   expect(p.hp).toBe(60)
   expect(p.timeline.rows[0].actual.filter((a) => a.result === 'weak').length).toBeGreaterThan(6)
-  expect(compare(m.recordings, 2, p.recording, true).metrics[0].contacts).toBe(75)
+  expect(compare(m.recordings, 2, p.recording, true).metrics[0].contacts).toBe(40)
   expect(JSON.stringify(m)).toBe(snap)
   m.resume(40000)
   m.advance(40500, () => idle)
@@ -124,14 +131,19 @@ it('practice, cancellation, compare, replacement and undo isolate AI during lock
 })
 it('last tick, six timeouts and mission resets', () => {
   const m = game()
-  m.advance(15600, () => bait)
+  m.advance(15600, () => dodge(m.tick, true))
   m.advance(30600, () => flank(m.tick, 839))
   expect([m.phase, m.elapsedTicks]).toEqual(['won', 899])
   m.start()
-  m.advance(93000, () => idle)
+  m.advance(93000, () => dodge(m.tick, false))
+  expect(m.endReason).toBe('TIMEOUT')
   expect([m.phase, m.round]).toEqual(['lost', 6])
   m.start(0, false)
   expect([m.drone, m.hp, m.recordings.length]).toEqual([undefined, 100, 0])
   m.start(0, true)
   expect([m.drone!.angle, m.round, m.hp]).toEqual([0, 1, 60])
 })
+function dodge(t: number, fire: boolean) {
+  const u = t % 121
+  return { ...idle, fire, x: u >= 70 && u < 88 ? 1 : u >= 106 ? -1 : u < 3 ? -1 : 0 }
+}

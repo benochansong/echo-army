@@ -16,7 +16,8 @@ export const config = {
 const C = config
 export type State = 'TRACK' | 'LOCK' | 'FIRE' | 'RECOVER' | 'DESTROYED'
 export type Snapshot = { angle: number; state: State; target: number; hp: number }
-export type Impact = { tick: number; attackId: number; targetId: number }
+export type Contact = { tick: number; attackId: number; targetId: number }
+export type Impact = Contact & { round: number; before: number; after: number; damage: number }
 export const forward = (angle: number) => ({ x: Math.sin(angle), z: Math.cos(angle) })
 export const lengthToWall = (f: Point) => ARENA_HALF / Math.max(Math.abs(f.x), Math.abs(f.z))
 export const weak = (angle: number, p: Point) => {
@@ -39,6 +40,33 @@ export function laserHits(angle: number, p: Point) {
 }
 export type Candidate = { id: number; p: Pose; distance: number | null }
 export class Sentinel {
+  constructor(
+    readonly round = 1,
+    readonly practice = false,
+  ) {}
+  readonly health = Array<number>(6).fill(100)
+  readonly deaths: (number | undefined)[] = []
+  readonly ended: (number | undefined)[] = []
+  private readonly delivered = new Set<string>()
+  receive(contact: Contact) {
+    const { targetId: id, attackId, tick } = contact
+    const key = attackId + ':' + id
+    const before = this.health[id]
+    if (!before || this.ended[id] !== undefined || this.delivered.has(key)) return
+    this.delivered.add(key)
+    const damage = this.practice ? 0 : Math.min(before, 25)
+    const after = (this.health[id] = before - damage)
+    const event = { ...contact, round: this.round, before, after, damage }
+    this.impacts.push(event)
+    if (!after) this.deaths[id] = tick
+    return event
+  }
+  healthAt(id: number, tick: number) {
+    if (tick >= this.history.length) return undefined
+    let hp = 100
+    for (const hit of this.impacts) if (hit.targetId === id && hit.tick <= tick) hp = hit.after
+    return hp
+  }
   angle = 0
   state: State = 'TRACK'
   target = -1
@@ -53,6 +81,7 @@ export class Sentinel {
   spans: { start: number; end: number; target: number; state: State }[] = []
   track(t: number, actors: Candidate[]) {
     for (const a of actors) if (a.distance !== null) this.threats[a.id] = t
+    if (!actors.some((a) => a.id === this.target)) this.target = -1
     if (t <= this.fireAt) {
       this.state = t === this.fireAt ? 'FIRE' : 'LOCK'
       return
@@ -86,14 +115,16 @@ export class Sentinel {
       this.lastFire = t
       this.attackId++
       emit({ type: 'laser' })
+      const hits: Impact[] = []
       for (const a of actors)
         if (laserHits(this.angle, a.p)) {
-          const event = { tick: t, attackId: this.attackId, targetId: a.id }
-          this.impacts.push(event)
-          emit({ type: 'impact', event })
+          const event = this.receive({ tick: t, attackId: this.attackId, targetId: a.id })
+          if (event) hits.push(event)
         }
+      for (const event of hits) emit({ type: 'impact', event })
+      for (const event of hits) if (!event.after) emit({ type: 'death', event })
     }
-    this.attention[this.target] = (this.attention[this.target] ?? 0) + 1
+    if (this.target >= 0) this.attention[this.target] = (this.attention[this.target] ?? 0) + 1
     this.history.push({ angle: this.angle, target: this.target, state: this.state, hp })
     const last = this.spans.at(-1)
     if (last?.target === this.target && last.state === this.state) last.end++

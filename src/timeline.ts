@@ -66,13 +66,17 @@ export class Timeline {
     append(actions, poses[tick], poses[tick - 1] ?? START, tick)
     if (open) extend(this.exposed, tick)
   }
-  seal() {
+  seal(endReason: 'TIMEOUT' | 'DEATH' = 'TIMEOUT') {
     const row = this.rows[0]
+    Object.defineProperties(row.poses, {
+      endReason: { value: endReason },
+      lastActionTick: { value: row.poses.length - 1 },
+    })
     cache.set(Object.freeze(row.poses), row.actions)
     return row.poses
   }
-  nextBurst(tick: number) {
-    return this.schedule.find((b) => b.tick >= tick)
+  nextBurst(tick: number, deaths: readonly (number | undefined)[] = []) {
+    return this.schedule.find((b) => b.tick >= tick && deaths[b.id] === undefined)
   }
 }
 export function stats(row: Track) {

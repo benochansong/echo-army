@@ -144,8 +144,8 @@ function makeCore(scene: T.Group) {
 
 function actor(scene: T.Scene, index: number) {
   const model = soldier()
+  const mat = hologram(1.5, 0.58)
   if (index) {
-    const mat = hologram(1.5, 0.58)
     model.body.traverse((m) => {
       if (m instanceof T.Mesh) m.material = mat
     })
@@ -170,7 +170,17 @@ function actor(scene: T.Scene, index: number) {
         return dot
       })
     : []
-  return { ...model, trail, shadow }
+  const particles = Array.from({ length: 10 }, () =>
+    box(scene, flat(0xff9258), 0.12, 0.16, 0.11, 0, 0, 0),
+  )
+  const outline = ring(
+    scene,
+    new T.MeshBasicMaterial({ color: cyan, transparent: true }),
+    0.72,
+    0.055,
+    0.2,
+  )
+  return { ...model, trail, shadow, mat, particles, outline }
 }
 
 function makeEffect(scene: T.Scene) {
@@ -325,10 +335,40 @@ export class Arena {
       this.pads.forEach((update, i) => update(m.pads[i], m.round > 1 && !m.pads[i], tick))
       this.core(m.unlocked, tick)
     }
-    this.units.forEach(({ body, torso, legs, shadow, trail }, i) => {
+    this.units.forEach(({ body, torso, legs, shadow, trail, mat, particles, outline }, i) => {
       const p = m.actors[i],
         tape = i ? m.recordings[i - 1] : m.recording
-      body.visible = shadow.visible = !!p
+      const id = m.timeline.rows[i]?.id || m.practiceSlot
+      const death = m.drone?.deaths[id],
+        ended = m.drone?.ended[id]
+      const end = death ?? ended
+      const point = end === undefined ? undefined : tape?.[end]
+      const age =
+        end === undefined
+          ? 1
+          : (tick - 1 - end + (m.phase === 'rewind' ? 36 - m.rewindLeft : 0)) / 22
+      outline.visible = !!point && ended !== undefined && age < 1
+      if (point && outline.visible) {
+        outline.position.set(point.x, 0.23, point.z)
+        outline.material.opacity = 1 - age
+        outline.scale.setScalar(1 + age)
+      }
+      particles.forEach((part, k) => {
+        part.visible = !!point && death !== undefined && age < 1
+        if (!point || !part.visible) return
+        part.position.set(
+          point.x + Math.sin(k * 2.4) * age * 1.6,
+          1 + age * (k % 4) - 2 * age * age,
+          point.z + Math.cos(k * 2.4) * age * 1.6,
+        )
+        part.scale.setScalar(1 - age)
+      })
+      mat.uniforms.strength.value = m.drone?.impacts.some(
+        (h) => h.targetId === id && tick - h.tick < 9,
+      )
+        ? 4
+        : 1.5
+      body.visible = shadow.visible = !!p && death === undefined
       trail.forEach((dot, j) => {
         const old = tape?.[tick - 3 - j * 2]
         dot.visible = !!old && !!p && Math.hypot(old.x - p.x, old.z - p.z) > 0.1

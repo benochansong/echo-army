@@ -258,3 +258,18 @@ article .buttons button {
     width: 217px;
   }
 }
+#menu article:has(.survival) {
+  width: min(975px, 95vw);
+  padding: 24px;
+}
+.survival td,
+.survival th {
+  padding: 8px 4px;
+  font-size: 12px;
+}
+#details:has(.vitals) {
+  line-height: 1.45;
+}
+.vitals {
+  color: var(--aqua);
+}
