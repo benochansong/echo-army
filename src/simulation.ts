@@ -1,3 +1,4 @@
+import { Archive } from './archive'
 import { Journal, type Fact } from './feedback'
 import { Chronos, chrono } from './chronos'
 import { Relay, partitions, bodyRadius } from './relay'
@@ -66,6 +67,7 @@ function move(
 }
 
 export class Mission {
+  readonly archive = new Archive()
   endReason?: 'DEATH' | 'TIMEOUT' | 'VICTORY'
   walls: readonly Wall[] = []
   boss?: Chronos
@@ -174,16 +176,16 @@ export class Mission {
   }
   private emit = (s: Signal) => {
     const after = ['won', 'rewind', 'lost', 'complete', 'count'].includes(s.type)
-    this.deliver(
-      this.journal.stamp(
-        s,
-        this.mode,
-        this.round,
-        after ? this.tick - 1 : this.tick,
-        this.slot,
-        this.walls,
-      ),
+    const fact = this.journal.stamp(
+      s,
+      this.mode,
+      this.round,
+      after ? this.tick - 1 : this.tick,
+      this.slot,
+      this.walls,
     )
+    if (!this.slot) this.archive.emit(fact)
+    this.deliver(fact)
   }
 
   // A win stops at the instant of the shot. Timeouts reach the 15 s boundary.
@@ -218,6 +220,7 @@ export class Mission {
             ? 'dead'
             : this.cross,
   ) {
+    this.archive.reset()
     this.boss = mode === 'chronos' ? new Chronos() : undefined
     this.strike = mode === 'sync' ? new Strike() : undefined
     this.relay = mode === 'relay' ? new Relay() : undefined
@@ -254,6 +257,7 @@ export class Mission {
     this.current = []
     const ids = this.tapes.map((_, i) => i + 1 + (this.slot && i + 1 >= this.slot ? 1 : 0))
     this.timeline = new Timeline(this.current, this.tapes, ids)
+    this.archive.begin()
     this.firstPad = null
     this.emit({ type: 'round' })
   }
@@ -514,5 +518,6 @@ export class Mission {
     } else if (this.tick >= DURATION - 3 * HZ && this.tick % HZ === 0) {
       this.emit({ type: 'count' })
     }
+    if (!this.slot) this.archive.capture(this)
   }
 }

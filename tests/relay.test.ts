@@ -26,6 +26,7 @@ it.each([30, 60, 120])('three full input paths at %i fps', (fps) => {
     )
   expect(m.phase).toBe('won')
   expect(m.elapsedTicks).toBe(538)
+  expect(m.archive.rounds.at(-1)?.lastTick).toBe(538)
   expect(m.relay?.opened).toEqual([88, 304])
   expect(m.relay?.frame.occupants).toEqual([[1], [2], [0]])
   expect(m.relay?.powered[1]).toBe(235)

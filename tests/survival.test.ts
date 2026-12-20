@@ -23,6 +23,7 @@ it.each([30, 60, 120])('retains the fatal shot, one death, one rewind at %i fps'
   expect(m.phase).toBe('rewind')
   const tape = m.recordings[0]
   expect(tape.lastActionTick).toBe(468)
+  expect(m.archive.rounds.at(-1)?.lastTick).toBe(468)
   expect(tape.endReason).toBe('DEATH')
   expect(tape.length).toBe(469)
   expect(tape[468].fired).toBe(true)

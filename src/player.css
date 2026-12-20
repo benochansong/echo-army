@@ -1,0 +1,129 @@
+body.screening #sky,
+body.screening #vignette,
+body.clean nav,
+body.clean #director,
+body.clean #transport,
+body.clean #screen > * {
+  display: none;
+}
+body.screening nav {
+  top: 10px;
+  right: 18px;
+}
+body.clean,
+body.clean * {
+  cursor: none !important;
+}
+#replay {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+}
+#director,
+#transport {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: #091523;
+  border-block: 1px solid #203345;
+  padding: 10px 2vw;
+}
+#director,
+#transport > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+#director strong {
+  font: 22px var(--cond);
+  color: var(--aqua);
+  margin-right: 1vw;
+}
+#director label {
+  color: var(--dim);
+}
+#screen {
+  position: absolute;
+  outline: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+}
+#readout {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: #030d1ac7;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  color: var(--aqua);
+}
+#gap {
+  font: 38px var(--cond);
+  text-shadow: 0 0 18px cyan;
+}
+#replay button,
+#replay select {
+  font-size: 12px;
+  border-radius: 4px;
+  min-height: 34px;
+  padding: 0 10px;
+}
+#replay select {
+  background: #122338;
+  color: white;
+  border: 1px solid #304865;
+}
+#transport {
+  bottom: 0;
+}
+#transport > div {
+  justify-content: center;
+}
+#replay #playFilm {
+  min-width: 96px;
+  background: var(--aqua);
+  color: #07121b;
+  font-weight: 800;
+}
+#replay button[aria-pressed='true'] {
+  border-color: var(--aqua);
+  color: var(--aqua);
+}
+#filmTime {
+  width: 100%;
+  margin: 6px 0 10px;
+  accent-color: var(--aqua);
+  cursor: pointer;
+}
+#stamp {
+  margin-right: auto;
+  font-weight: 700;
+  color: var(--gold);
+  white-space: pre;
+}
+#message {
+  color: var(--aqua);
+}
+#replay #hideFilm {
+  border: none;
+  color: var(--dim);
+}
+@media (max-width: 1100px) {
+  #director,
+  #transport > div {
+    gap: 5px;
+  }
+  #director strong {
+    font-size: 17px;
+  }
+  #replay button,
+  #replay select {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+}

@@ -1,3 +1,5 @@
+import { Playback } from '../src/replay'
+import { Screening } from '../src/replayScene'
 import { expect, it } from 'vitest'
 import { chrono, Chronos, traceBoss, danger, onBattery, predictBoss } from '../src/chronos'
 import { Mission, START, type Pose, type Input } from '../src/simulation'
@@ -42,6 +44,24 @@ it.each([30, 60, 120])('three real loops at %i fps', (fps) => {
   expect(b.history[349].hp).toEqual([40, 60, 40])
   expect(b.phaseTick).toBe(228)
   expect(b.winTick).toBe(468)
+  const c = new Playback(m.archive.rounds),
+    scene = new Screening(c.film)
+  expect(c.film.frames).toHaveLength(469)
+  expect(c.film.duration).toBe(468)
+  c.start()
+  for (const tick of [156, 228, 349, 396, 468]) {
+    c.advance((tick - c.tick) / 60)
+    expect(c.tick).toBe(tick)
+    const sample = scene.sample(c)
+    c.seek(tick)
+    expect(scene.sample(c)).toEqual(sample)
+    expect(scene.m.boss?.hp).toEqual(b.history[tick].hp)
+    expect(sample.boss?.warnings).toEqual(b.history[tick].warnings)
+    if (tick === 228 || tick === 468)
+      expect(sample.events.some((e) => e.type === 'slam')).toBe(false)
+    c.slow = false
+    c.start()
+  }
   expect(b.attacks.filter((a) => a.canceled).map((a) => a.tick)).toEqual([228, 408, 432, 468])
   expect(b.impacts.map((h) => h.tick)).toEqual([108, 132])
   expect(b.health[0]).toBe(100)

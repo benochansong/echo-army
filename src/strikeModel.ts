@@ -76,10 +76,10 @@ export function strikeModel(scene: T.Scene) {
       0,
       0,
     )
-    return (m: Mission, progress: number) => {
+    return (m: Mission, progress: number, gates?: { open: boolean; left: number }[]) => {
       const tick = m.displayTick,
-        open = isOpen(dir, tick),
-        left = warning(dir, tick)
+        open = gates?.[i].open ?? isOpen(dir, tick),
+        left = gates?.[i].left ?? warning(dir, tick)
       power.color.setHex(open ? 0x3ef9dd : left ? 0xffbf4b : 0x7a91b3)
       light.color.setHex(open ? 0x7bfff0 : left ? 0xffdd74 : 0x556881)
       timer.visible = !open
@@ -88,7 +88,7 @@ export function strikeModel(scene: T.Scene) {
       fill.visible = m.strike!.recent.some((h) => h.dir === dir)
       segment.position.z = progress * (settings.reduced ? 0.25 : 1.2)
       const hit = m.strike!.winner?.hits[i]
-      beam.visible = !!hit && m.phase === 'won'
+      beam.visible = !!hit && !gates && m.phase === 'won'
       if (hit && beam.visible) {
         const p = m.timeline.rows.find((r) => r.id === hit.actor)!.poses[hit.tick]
         const d = hit.distance!
@@ -101,10 +101,10 @@ export function strikeModel(scene: T.Scene) {
   })
   return {
     root,
-    draw(m: Mission, progress: number) {
+    draw(m: Mission, progress: number, gates?: { open: boolean; left: number }[]) {
       jewel.rotation.y = settings.reduced ? 0 : m.displayTick * 0.02
       jewel.material.emissive.setHex(progress ? 0x11bba8 : 0xbd123b)
-      lanes.forEach((draw) => draw(m, progress))
+      lanes.forEach((draw) => draw(m, progress, gates))
     },
   }
 }

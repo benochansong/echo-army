@@ -41,6 +41,7 @@ it.each([30, 60, 120])('real movement flanks E1 at %i fps', (fps) => {
   expect(m.recording.every((p) => Math.hypot(p.x, p.z) >= 1.9 - 1e-9)).toBe(true)
   expect(m.recording[300].z).toBeCloseTo(-6)
   expect(m.elapsedTicks).toBe(360)
+  expect(m.archive.rounds.at(-1)?.lastTick).toBe(360)
   expect(m.drone!.attention[1]).toBe(361)
   expect(m.drone!.history.every((h) => h.target === 1 && h.angle === 0)).toBe(true)
   expect(m.timeline.rows.flatMap((r) => r.actual).filter((o) => o.result === 'kill')).toHaveLength(

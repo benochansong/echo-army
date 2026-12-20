@@ -73,12 +73,14 @@ export function barricades(scene: T.Scene, walls: readonly Wall[]) {
   })
   return {
     root,
-    draw(m: Mission) {
+    draw(m: Mission, replay = false) {
       panels.forEach((draw) => draw(m))
       lines.forEach((line, i) => {
         const p = m.actors[i]
         line.visible =
-          !!p && (i === 0 || m.tick - (m.drone!.threats[m.timeline.rows[i].id] ?? -99) <= 13)
+          !replay &&
+          !!p &&
+          (i === 0 || m.tick - (m.drone!.threats[m.timeline.rows[i].id] ?? -99) <= 13)
         if (!line.visible) return
         const { distance, wall } = traceShot(p, walls)
         const length =

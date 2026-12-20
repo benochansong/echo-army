@@ -109,6 +109,7 @@ it.each([
   while (m.active) m.step(input(m.tick, 0, c))
   expect(m.phase).toBe('won')
   expect(m.elapsedTicks).toBe(tick)
+  expect(m.archive.rounds.at(-1)?.summary.combo?.tick).toBe(tick)
   expect(m.strike?.winner?.hits.map((h) => h.tick)).toEqual([
     a === 300 ? tick : a,
     b === 300 ? tick : b,

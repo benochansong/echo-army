@@ -81,10 +81,10 @@ function makePad(scene: T.Group, index: number) {
     0.12,
   )
   const glow = halo(pad, cyan, 5, 0.3)
-  return (held: boolean, focus: boolean, t: number) => {
+  return (held: boolean, focus: boolean, t: number, recorded?: number) => {
     if ((held && !lit) || t < trigger) trigger = t
     lit = held
-    const phase = (t - trigger) / 7
+    const phase = (t - (recorded ?? trigger)) / 7
     signal.visible = held && phase >= 0 && phase < 3 && !settings.reduced
     if (signal.visible) {
       const index = Math.floor(phase),
@@ -412,12 +412,19 @@ export class Arena {
     this.effects.forEach((e) => e.reset())
   }
 
-  draw(renderer: T.WebGLRenderer, m: Mission, progress = 0, cinema = 0) {
+  draw(
+    renderer: T.WebGLRenderer,
+    m: Mission,
+    progress = 0,
+    cinema = 0,
+    camera?: T.Camera,
+    sample?: import('./archive').Sample,
+  ) {
     const tick = m.tick
     this.actorParticles = 0
     if (m.walls.length && !m.strike && !m.relay) {
       this.walls ??= barricades(this.scene, m.walls)
-      this.walls.draw(m)
+      this.walls.draw(m, !!sample)
     }
     if (this.walls) this.walls.root.visible = !!m.walls.length && !m.strike && !m.relay
     if (m.boss) {
@@ -433,7 +440,7 @@ export class Arena {
     if (this.relay) this.relay.root.visible = !!m.relay
     if (m.strike) {
       this.sync ??= strikeModel(this.scene)
-      this.sync.draw(m, progress)
+      this.sync.draw(m, progress, sample?.strike?.gates)
     }
     if (this.sync) this.sync.root.visible = !!m.strike
     if (this.drone) this.drone.root.visible = !!m.drone
@@ -443,13 +450,15 @@ export class Arena {
     } else if (!m.boss && !m.strike && !m.relay) {
       this.pads ??= PADS.map((_, i) => makePad(this.twin, i))
       this.core ??= makeCore(this.twin)
-      this.pads.forEach((update, i) => update(m.pads[i], m.round > 1 && !m.pads[i], tick))
+      this.pads.forEach((update, i) =>
+        update(m.pads[i], m.round > 1 && !m.pads[i], tick, sample?.lit[i]),
+      )
       this.core(m.unlocked, tick)
     }
     this.units.forEach(({ body, torso, gun, legs, shadow, trail, mat, particles, outline }, i) => {
       const ghost = i ? m.relay?.blocks[m.timeline.rows[i]?.id] : undefined
       const p = m.actors[i] ?? ghost?.pose,
-        tape = i ? m.recordings[i - 1] : m.recording
+        tape = m.timeline.rows[i]?.poses
       const id = m.timeline.rows[i]?.id || m.practiceSlot
       const death = m.vitality?.deaths[id],
         ended = m.vitality?.ended[id]
@@ -542,6 +551,6 @@ export class Arena {
     this.renderCamera.zoom = 1 + 0.045 * zoom * zoom * (3 - 2 * zoom)
     if (zoom > 0) this.renderCamera.position.z -= 0.3 * zoom * zoom * (3 - 2 * zoom)
     this.renderCamera.updateProjectionMatrix()
-    renderer.render(this.scene, this.renderCamera)
+    renderer.render(this.scene, camera ?? this.renderCamera)
   }
 }

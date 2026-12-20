@@ -103,6 +103,7 @@ for (const side of [-1, 1])
       m.advance((1000 * i) / fps, () => path(m.round, m.tick, side))
     expect(m.phase).toBe('won')
     expect(m.elapsedTicks).toBe(444)
+    expect(m.archive.rounds.at(-1)?.lastTick).toBe(444)
     expect(m.recordings[0].endReason).toBe('DEATH')
     expect(m.recordings[0].lastActionTick).toBe(591)
     expect(

@@ -44,6 +44,7 @@ describe('Twin Lock', () => {
     expect(hits).toEqual(Array.from({ length: 10 }, (_, i) => 240 + 12 * i))
     expect(m.phase).toBe('won')
     expect(m.tick - 1).toBe(348)
+    expect(m.archive.rounds.at(-1)?.lastTick).toBe(348)
     expect(m.damage).toEqual({ player: 0, echoes: 100 })
     m.step(idle)
     expect(m.tick).toBe(349)

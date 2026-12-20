@@ -1,3 +1,4 @@
+import { Player } from './player'
 import { settings, Feed, Finale, type Fact } from './feedback'
 import { bossResults, bossMeters, bossHint } from './bossUI'
 import { chrono, onBattery } from './chronos'
@@ -33,6 +34,16 @@ const menu = el('menu'),
   game = el('game')
 let lang: Lang = 'en',
   t = copy[lang]
+const player = new Player(
+  renderer,
+  arena,
+  audio,
+  () => t,
+  () => {
+    clearInput()
+    refresh()
+  },
+)
 const mission = new Mission(signal)
 const inspector = new Inspector()
 const editor = new Editor(mission, practiceSignal)
@@ -298,6 +309,7 @@ function showMenu(m: Mission) {
     <div class="buttons">
     ${result ? '' : `<button class="primary" data-act="resume">${t.resume}</button>`}
     ${m.phase === 'rewind' ? '' : `<button data-act="inspect">${t.inspect}</button>`}
+    ${result ? '<button data-act="replay" ' + (m.archive.rounds.length ? '>' + t.replay : 'disabled>' + t.noFilm) + '</button>' : ''}
     <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.boss && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
   )
 }
@@ -509,6 +521,7 @@ let lastTick = -1,
   lastRound = -1,
   lastPrep = -1
 function refresh() {
+  if (player.active) return player.refresh()
   const m = world()
   const ready = m.phase === 'ready'
   home.hidden = !ready
@@ -595,6 +608,12 @@ menu.onclick = (e) => {
     inspector.row = Number(row)
     refresh()
   }
+  if (act === 'replay') {
+    clearInput()
+    menu.hidden = game.hidden = true
+    player.open(mission.archive.rounds)
+    return
+  }
   if (act === 'effects') options()
   if (act === 'cancel' || act === 'edit' || act === 'again' || act === 'confirm') audio.clear()
   if (act === 'next') {
@@ -680,6 +699,7 @@ menu.onpointermove = (e) => {
 }
 window.addEventListener('keydown', (e) => {
   if (prefs.open) return
+  if (player.active) return player.key(e)
   if (finale.running) {
     if (!e.repeat && e.code === 'Enter') {
       e.preventDefault()
@@ -722,6 +742,7 @@ window.addEventListener('keydown', (e) => {
   }
 })
 window.addEventListener('keyup', (e) => {
+  if (player.active) return player.keys.delete(e.code)
   if (keys.has(e.code)) {
     advance()
     keys.delete(e.code)
@@ -745,15 +766,18 @@ window.addEventListener('pointerup', (e) => {
 })
 window.addEventListener('pointercancel', clearInput)
 window.addEventListener('blur', () => {
+  if (player.active) return player.pause()
   if (finale.running) pauseFinal(true)
   else if (world().active) pause()
 })
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden && player.active) return player.pause()
   if (document.hidden && finale.running) pauseFinal(true)
   else if (document.hidden && world().active) pause()
 })
 window.addEventListener('resize', resize)
 function frame(now: number) {
+  if (player.active) return player.frame(now)
   const m = world()
   audio.frame()
   m.advance(now, sample)
