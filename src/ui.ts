@@ -19,10 +19,10 @@ export function icon(key: keyof typeof icons) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${icons[key]}</svg>`
 }
 
-export function controls(t: Text) {
+export function controls(t: Text, relay = false) {
   return `<div class="controls" aria-label="${t.controls}">
     <span><b><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></b>${t.move}</span>
-    <span>${icon('aim')}${t.aim}</span><span>${icon('fire')}${t.fire}</span>
+    <span>${icon('aim')}${t.aim}</span>${relay ? '' : `<span>${icon('fire')}${t.fire}</span>`}
     <span><kbd>T</kbd>${t.timeline}</span><span><kbd>Esc</kbd>${t.pause}</span></div>`
 }
 
@@ -48,7 +48,7 @@ export const layout = `
     <main>
       <div class="kicker"><i class="stripes"></i><span id="mission"></span><em></em><span id="name"></span></div>
       <h1>${title}</h1>
-      <div id="missions"><button id="twin">01　TWIN LOCK</button><button id="cross">02　CROSS FIRE</button><button id="dead">03　DEAD ANGLE</button><button id="sync">03B　SYNC STRIKE</button></div><p id="goal"></p>
+      <div id="missions"><button id="twin">01　TWIN LOCK</button><button id="cross">02　CROSS FIRE</button><button id="dead">03　DEAD ANGLE</button><button id="sync">03B　SYNC STRIKE</button><button id="relay">04　RELAY</button></div><p id="goal"></p>
  <div id="guide" hidden><b id="opportunities"></b><details><summary></summary><p></p></details></div>
       <button id="start" class="primary"><span></span>${icon('next')}</button>
     </main>
@@ -60,7 +60,7 @@ export const layout = `
       <div id="counts"></div><div id="time"><small></small><strong></strong></div>
       <div id="core"></div>
     </header>
-    <div id="coverState" hidden></div><div id="training" hidden></div><div id="labels"></div>
+    <div id="coverState" hidden></div><div id="training" hidden></div><div id="labels"></div><div id="gates" hidden><span></span><span></span></div>
     <aside id="practice" hidden><b></b><canvas id="practiceMap"></canvas><small></small></aside>
     <div id="prepare" hidden></div>
     <div id="strip"><div id="notes"><span id="hint"></span><b id="next"></b><span id="toggle"></span></div><canvas id="chart"></canvas></div>

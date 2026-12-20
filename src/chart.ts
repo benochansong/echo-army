@@ -1,3 +1,5 @@
+import { drawPower, drawOccupancy } from './relayChart'
+import { type Relay, stations, gates, stationRadius, chargeTime } from './relay'
 import { shutters, windows, directions, circles, isOpen, type Direction } from './sync'
 import { covered, type Wall } from './walls'
 import { extend } from './timeline'
@@ -56,6 +58,8 @@ function surface(canvas: HTMLCanvasElement, h: number) {
   return { c, w }
 }
 type Options = {
+  relay?: Relay
+  previews?: (Relay | undefined)[]
   sync?: boolean
   zoom?: number
   drone?: Sentinel
@@ -75,7 +79,9 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
   const lane = cursor === undefined ? 17 : laneHeight
   const h =
     scaleHeight +
-    (folded ? 0 : rows.length * lane + (opts.sync ? 36 : opts.drone ? 21 : exposed ? 17 : 3))
+    (folded
+      ? 0
+      : rows.length * lane + (opts.sync || opts.relay ? 36 : opts.drone ? 21 : exposed ? 17 : 3))
   const { c, w } = surface(canvas, h)
   const zoom = opts.sync ? windows[opts.zoom ?? -1] : undefined
   const start = zoom ? zoom.start - 15 : 0,
@@ -118,7 +124,8 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
       const actor = id || opts.practice || 0
       const death = opts.drone?.deaths[actor]
       const stop = death === undefined ? DURATION : death + 1
-      const end = Math.min(limit, stop)
+      const relay = opts.previews?.[i] ?? opts.relay
+      const end = Math.min(limit, stop, relay?.blocks[actor]?.tick ?? Infinity)
       const y = scaleHeight + i * lane,
         center = y + lane / 2
       const color = opts.names ? (i ? yellow : aqua) : id ? aqua : yellow
@@ -155,7 +162,7 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
       c.beginPath()
       c.rect(inset, y, width + 1, lane)
       c.clip()
-      const walls = opts.sync ? undefined : (opts.walls ?? opts.drone?.walls)
+      const walls = relay || opts.sync ? undefined : (opts.walls ?? opts.drone?.walls)
       if (walls?.length) {
         for (const span of coverage(poses, walls)) {
           if (span.start >= end) break
@@ -208,7 +215,8 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
           }
         }
       }
-      if (!opts.sync && !opts.drone && !opts.cross)
+      if (relay) drawOccupancy(c, pos, relay, actor, poses, center, end, color)
+      else if (!opts.sync && !opts.drone && !opts.cross)
         actions.pads.forEach((spans, j) => bars(spans, center - 6, 12, color, j ? 'B' : 'A'))
       bars(actions.moving, y + lane - 3, 2, '#d5efff')
       for (const tick of actions.shots) {
@@ -281,6 +289,7 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
       }
       c.restore()
     })
+    if (opts.relay) drawPower(c, pos, opts.relay, h)
     if (opts.sync) {
       directions.forEach((d, i) => {
         c.fillStyle = dim
@@ -368,6 +377,7 @@ export function mapView(
   drone?: Sentinel | true,
   walls: readonly Wall[] = drone && drone !== true ? drone.walls : [],
   block?: Point,
+  relay?: Relay,
 ) {
   const { c, w } = surface(canvas, canvas.clientWidth)
   const u = w / 24,
@@ -380,13 +390,39 @@ export function mapView(
     c.fillRect(0, i * u, w, 1)
   }
   c.textAlign = 'center'
+  const frame = relay?.history[tick]
   for (const b of walls) {
+    const gate = gates.findIndex((g) => g === b)
+    if (relay && gate >= 0) {
+      if ((relay.opened[gate] ?? Infinity) <= tick) continue
+      if (!frame) {
+        c.fillStyle = yellow
+        c.fillText('?', w / 2, pos(b.z0))
+        continue
+      }
+    }
     c.fillStyle = walls === shutters && isOpen(b.id as Direction, tick) ? '#118a87' : '#6f7e91'
     c.fillRect(pos(b.x0), pos(b.z0), (b.x1 - b.x0) * u, (b.z1 - b.z0) * u)
     c.fillStyle = 'white'
-    c.fillText(b.id, pos((b.x0 + b.x1) / 2), pos((b.z0 + b.z1) / 2))
+    if (!relay) c.fillText(b.id, pos((b.x0 + b.x1) / 2), pos((b.z0 + b.z1) / 2))
   }
-  if (walls === shutters) {
+  if (relay) {
+    stations.forEach((p, i) => {
+      const n = frame?.charge[i] ?? 0
+      c.fillStyle = n === chargeTime ? aqua : '#334966'
+      c.beginPath()
+      c.arc(pos(p.x), pos(p.z), u * stationRadius, 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = 'white'
+      c.fillText(p.id, pos(p.x), pos(p.z) - u * 1.6)
+      if (n) {
+        c.beginPath()
+        c.strokeStyle = yellow
+        c.arc(pos(p.x), pos(p.z), u * 1.15, 0, (2 * Math.PI * n) / chargeTime)
+        c.stroke()
+      }
+    })
+  } else if (walls === shutters) {
     ;[...Object.values(circles), { x: 0, z: 0 }].forEach((p, i) => {
       c.fillStyle = i === 3 ? '#e42b54' : '#325574'
       c.beginPath()
@@ -430,7 +466,16 @@ export function mapView(
     c.setLineDash(dashed ? [4, 4] : [])
     c.beginPath()
     c.moveTo(pos(0), pos(8))
-    for (const p of poses) c.lineTo(pos(p.x), pos(p.z))
+    for (const [i, p] of poses.entries()) {
+      if (relay && i === relay.history.length) {
+        c.stroke()
+        c.setLineDash([3, 5])
+        c.beginPath()
+        const prev = poses[i - 1] ?? { x: 0, z: 8 }
+        c.moveTo(pos(prev.x), pos(prev.z))
+      }
+      c.lineTo(pos(p.x), pos(p.z))
+    }
     c.stroke()
     c.setLineDash([])
     const p = poses[tick]

@@ -1,3 +1,4 @@
+import { Relay, partitions, bodyRadius } from './relay'
 import { directions, warning, Strike, shutters, traceSync, type Hit } from './sync'
 import type { Mode } from './rules'
 import { barriers, slide, type Wall } from './walls'
@@ -32,9 +33,10 @@ function move(
   fired: boolean,
   cross: boolean,
   walls: readonly Wall[],
+  relay = false,
 ): Pose {
   const center = cross || walls === shutters ? { x: 0, z: 0 } : CORE
-  const radius = cross ? config.soldier : 0.35
+  const radius = relay ? bodyRadius : cross ? config.soldier : 0.35
   const stride = 5 / HZ / (Math.hypot(input.x, input.z) || 1)
   const edge = ARENA_HALF - radius
   const bound = (v: number) => Math.max(-edge, Math.min(edge, v))
@@ -42,7 +44,7 @@ function move(
   let z = bound(last.z + input.z * stride)
   const d = Math.hypot(x - center.x, z - center.z)
   const clearance = (cross ? config.radius : CORE_RADIUS) + radius
-  if (d < clearance) {
+  if (!relay && d < clearance) {
     x = center.x + ((x - center.x) * clearance) / d
     z = center.z + ((z - center.z) * clearance) / d
   }
@@ -62,6 +64,7 @@ function move(
 export class Mission {
   endReason?: 'DEATH' | 'TIMEOUT' | 'VICTORY'
   walls: readonly Wall[] = []
+  relay?: Relay
   strike?: Strike
   get displayTick() {
     return Math.max(0, this.tick - 1)
@@ -105,6 +108,7 @@ export class Mission {
     if (!this.canEdit(slot)) return null
     const session = new Mission(emit)
     session.slot = slot
+    if (this.relay) session.relay = new Relay()
     if (this.strike) session.strike = new Strike()
     session.cross = this.cross
     session.walls = this.walls
@@ -168,10 +172,26 @@ export class Mission {
     return this.current
   }
 
-  start(now = 0, mode: Mode = this.strike ? 'sync' : this.walls.length ? 'dead' : this.cross) {
+  start(
+    now = 0,
+    mode: Mode = this.relay
+      ? 'relay'
+      : this.strike
+        ? 'sync'
+        : this.walls.length
+          ? 'dead'
+          : this.cross,
+  ) {
     this.strike = mode === 'sync' ? new Strike() : undefined
-    this.cross = !!mode && mode !== 'sync'
-    this.walls = mode === 'dead' ? barriers : mode === 'sync' ? shutters : []
+    this.relay = mode === 'relay' ? new Relay() : undefined
+    this.cross = mode === true || mode === 'dead'
+    this.walls = this.relay
+      ? partitions
+      : mode === 'dead'
+        ? barriers
+        : mode === 'sync'
+          ? shutters
+          : []
     this.slot = this.prepLeft = 0
     this.backup = undefined
     this.tapes = []
@@ -185,6 +205,7 @@ export class Mission {
     this.phase = 'running'
     this.round = this.tapes.length + (this.slot ? 2 : 1)
     this.tick = this.rewindLeft = this.nextShot = 0
+    if (this.relay) this.relay = new Relay()
     if (this.strike) this.strike = new Strike()
     this.endReason = undefined
     this.drone = this.cross ? new Sentinel(this.round, !!this.slot, this.walls) : undefined
@@ -311,20 +332,37 @@ export class Mission {
       directions.forEach((dir, index) => {
         if (warning(dir, this.tick) === HZ) this.emit({ type: 'cue', index })
       })
-    const fired = input.fire && this.tick >= this.nextShot
+    const fired = !this.relay && input.fire && this.tick >= this.nextShot
     if (fired) this.nextShot = this.tick + 12
-    const player = move(this.actors[0], input, fired, this.cross, this.walls)
+    const player = move(
+      this.actors[0],
+      input,
+      fired,
+      this.cross,
+      this.relay?.walls ?? this.walls,
+      !!this.relay,
+    )
     this.current.push(player)
     // Keep slot indices stable. Array iteration skips inactive slots.
     this.actors = new Array<Pose>(this.tapes.length + 1)
     this.actors[0] = player
     this.tapes.forEach((tape, i) => {
       const id = this.timeline.rows[i + 1].id
-      if (this.tick < tape.length && this.drone?.health[id] !== 0)
+      if (this.relay) {
+        const p = this.relay.restore(tape, id, this.tick)
+        if (p) this.actors[i + 1] = p
+      } else if (this.tick < tape.length && this.drone?.health[id] !== 0)
         this.actors[i + 1] = tape[this.tick]
     })
 
-    if (this.strike) this.volley(this.strike)
+    if (this.relay) {
+      this.timeline.record(this.tick, false)
+      this.relay.update(
+        this.actors.flatMap((p, i) => ({ p, id: i ? this.timeline.rows[i].id : this.slot })),
+        this.slot,
+        this.emit,
+      )
+    } else if (this.strike) this.volley(this.strike)
     else if (this.drone) this.crossCombat(this.drone)
     else {
       const wasOpen = this.unlocked
@@ -359,7 +397,7 @@ export class Mission {
       })
     }
     this.tick++
-    if (this.hp === 0 || (this.strike?.winner && !this.slot)) {
+    if (this.hp === 0 || ((this.strike?.winner || this.relay?.won) && !this.slot)) {
       this.backup = undefined
       this.endReason = 'VICTORY'
       this.phase = 'won'

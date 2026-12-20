@@ -21,8 +21,9 @@ export type Shot = {
   distance: number
   hit: 'wall' | 'miss' | 'shield' | 'core' | 'armor' | 'weak'
 }
-export type Mode = boolean | 'dead' | 'sync'
+export type Mode = boolean | 'dead' | 'sync' | 'relay'
 export type Signal =
+  | { type: 'gate' | 'power' | 'outage' }
   | { type: 'cue'; index: number }
   | { type: 'chord' }
   | { type: 'warning' | 'laser' }

@@ -1,3 +1,4 @@
+import { relayModel } from './relayModel'
 import { strikeModel } from './strikeModel'
 import { barricades } from './barricades'
 import { droneModel } from './droneModel'
@@ -264,6 +265,7 @@ export class Arena {
   private pads?: ReturnType<typeof makePad>[]
   private core?: ReturnType<typeof makeCore>
   private walls?: ReturnType<typeof barricades>
+  private relay?: ReturnType<typeof relayModel>
   private sync?: ReturnType<typeof strikeModel>
   private drone?: ReturnType<typeof droneModel>
   private units = Array.from({ length: 6 }, (_, i) => actor(this.scene, i))
@@ -334,12 +336,17 @@ export class Arena {
 
   draw(renderer: T.WebGLRenderer, m: Mission, progress = 0) {
     const tick = m.tick
-    if (m.walls.length && !m.strike) {
+    if (m.walls.length && !m.strike && !m.relay) {
       this.walls ??= barricades(this.scene, m.walls)
       this.walls.draw(m)
     }
-    if (this.walls) this.walls.root.visible = !!m.walls.length && !m.strike
-    this.twin.visible = !m.drone && !m.strike
+    if (this.walls) this.walls.root.visible = !!m.walls.length && !m.strike && !m.relay
+    this.twin.visible = !m.drone && !m.strike && !m.relay
+    if (m.relay) {
+      this.relay ??= relayModel(this.scene)
+      this.relay.draw(m.relay, tick)
+    }
+    if (this.relay) this.relay.root.visible = !!m.relay
     if (m.strike) {
       this.sync ??= strikeModel(this.scene)
       this.sync.draw(m, progress)
@@ -349,14 +356,15 @@ export class Arena {
     if (m.drone) {
       this.drone ??= droneModel(this.scene)
       this.drone.draw(m.drone, tick, progress)
-    } else if (!m.strike) {
+    } else if (!m.strike && !m.relay) {
       this.pads ??= PADS.map((_, i) => makePad(this.twin, i))
       this.core ??= makeCore(this.twin)
       this.pads.forEach((update, i) => update(m.pads[i], m.round > 1 && !m.pads[i], tick))
       this.core(m.unlocked, tick)
     }
     this.units.forEach(({ body, torso, legs, shadow, trail, mat, particles, outline }, i) => {
-      const p = m.actors[i],
+      const ghost = i ? m.relay?.blocks[m.timeline.rows[i]?.id] : undefined
+      const p = m.actors[i] ?? ghost?.pose,
         tape = i ? m.recordings[i - 1] : m.recording
       const id = m.timeline.rows[i]?.id || m.practiceSlot
       const death = m.drone?.deaths[id],
@@ -383,21 +391,21 @@ export class Arena {
         )
         part.scale.setScalar(1 - age)
       })
-      mat.uniforms.strength.value = m.drone?.impacts.some(
-        (h) => h.targetId === id && tick - h.tick < 9,
-      )
-        ? 4
-        : 1.5
+      mat.uniforms.strength.value = ghost
+        ? 0.36
+        : m.drone?.impacts.some((h) => h.targetId === id && tick - h.tick < 9)
+          ? 4
+          : 1.5
       body.visible = shadow.visible = !!p && death === undefined
       trail.forEach((dot, j) => {
         const old = tape?.[tick - 3 - j * 2]
-        dot.visible = !!old && !!p && Math.hypot(old.x - p.x, old.z - p.z) > 0.1
+        dot.visible = !ghost && !!old && !!p && Math.hypot(old.x - p.x, old.z - p.z) > 0.1
         if (dot.visible) dot.position.set(old.x, 0.63, old.z)
       })
       if (!p) return
       if (i && Math.hypot(p.x - m.actors[0].x, p.z - m.actors[0].z) < 0.35) body.visible = false
       const prev = tape[tick - 2]
-      const walk = prev && (prev.x !== p.x || prev.z !== p.z) ? Math.sin(tick * 0.37) : 0
+      const walk = !ghost && prev && (prev.x !== p.x || prev.z !== p.z) ? Math.sin(tick * 0.37) : 0
       body.position.set(p.x, 0.128, p.z)
       body.rotation.y = Math.atan2(-p.dx, -p.dz)
       shadow.position.set(p.x, 0.19, p.z)

@@ -1,3 +1,5 @@
+import { blockText } from './relayUI'
+import { station, stations } from './relay'
 import { windows, directions, direction, isOpen } from './sync'
 import { covered } from './walls'
 import type { Mission } from './simulation'
@@ -79,7 +81,7 @@ export class Inspector {
       `<article class="wide">
       <div class="bar"><h2>${t.inspect}</h2><button data-act="back">← ${t.back}</button></div>
       <div class="bar"><span>${t.browse}</span><span>┃ ${t.now}　┊ ${t.cursor}</span></div>
-      <canvas id="scrub"></canvas>${m.strike ? `<div class="legend zoom">${t.zoom} ${[t.full, ...windows.map((w) => seconds(w.start))].map((name, i) => `<button data-act="zoom" data-zoom="${i - 1}" aria-pressed="${this.zoom === i - 1}">${name}</button>`).join(' ')}　◇ ${t.wall}　○ ${t.readyHit}　● ${t.syncHit}　★ ${t.contribution}</div>` : m.cross ? `<div class="legend">${m.walls.length ? `▨ ${t.safe}　◇ ${t.wall}　` : ''}■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
+      <canvas id="scrub"></canvas>${m.relay ? `<div class="legend">□ ${t.pad}　⚡ ${t.power}　◆ ${t.gate} ${t.gateOpen}　× ${t.routeBlock}　┄ ${t.recordedRoute}</div>` : m.strike ? `<div class="legend zoom">${t.zoom} ${[t.full, ...windows.map((w) => seconds(w.start))].map((name, i) => `<button data-act="zoom" data-zoom="${i - 1}" aria-pressed="${this.zoom === i - 1}">${name}</button>`).join(' ')}　◇ ${t.wall}　○ ${t.readyHit}　● ${t.syncHit}　★ ${t.contribution}</div>` : m.cross ? `<div class="legend">${m.walls.length ? `▨ ${t.safe}　◇ ${t.wall}　` : ''}■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
       <div class="details">
         <canvas id="map"></canvas>
         <div class="readout"><div id="actors">${rows.map((r, i) => `<button data-row="${i}">${r.id ? 'E' + r.id : t.you}</button>`).join('')}</div>
@@ -92,15 +94,17 @@ export class Inspector {
     const selected = rows[this.row]
     const death = m.drone?.deaths[selected.id],
       ended = m.drone?.ended[selected.id]
-    const last = death ?? ended ?? Infinity
+    const blocked = m.relay?.blocks[selected.id]
+    const last = death ?? ended ?? (blocked ? blocked.tick - 1 : Infinity)
     chart(el('scrub'), t, rows, {
-      now: m.strike ? m.displayTick : m.elapsedTicks,
+      now: m.strike || m.relay ? m.displayTick : m.elapsedTicks,
       sync: !!m.strike,
+      relay: m.relay,
       zoom: this.zoom,
       selected: this.row,
       cursor: this.cursor,
       drone: m.drone,
-      exposed: m.drone || m.strike ? undefined : m.timeline.exposed,
+      exposed: m.drone || m.strike || m.relay ? undefined : m.timeline.exposed,
       limit: m.paused ? undefined : m.tick,
     })
     mapView(
@@ -114,7 +118,10 @@ export class Inspector {
       ],
       m.drone,
       m.walls,
-      selected.actual.find((h) => h.tick === this.cursor)?.wall,
+      blocked && this.cursor >= blocked.tick
+        ? blocked.pose
+        : selected.actual.find((h) => h.tick === this.cursor)?.wall,
+      m.relay,
     )
     el('actors')
       .querySelectorAll('button')
@@ -129,7 +136,45 @@ export class Inspector {
     }
     const data = this.cursor > last ? null : inspect(selected, this.cursor)
     let text = `<strong>${seconds(this.cursor)} · ${t.tick} ${this.cursor}</strong>`
-    if (data) {
+    if (m.relay) {
+      const r = m.relay,
+        frame = r.history[this.cursor]
+      if (blocked && this.cursor >= blocked.tick) text += '<div>' + blockText(blocked, t) + '</div>'
+      else if (data) {
+        const p = data.pose
+        text +=
+          '<div>' +
+          t.position +
+          ' <b>' +
+          p.x.toFixed(2) +
+          ', ' +
+          p.z.toFixed(2) +
+          ' · ' +
+          (stations[station(p)]?.id ?? '—') +
+          '</b></div>'
+      } else
+        text += '<div>' + (r.ended[selected.id] <= this.cursor ? t.ended : t.unrecorded) + '</div>'
+      if (frame) {
+        text +=
+          '<div>' +
+          t.charge +
+          ' <b>' +
+          frame.charge.map((n, i) => stations[i].id + ' ' + n + '/30').join('　') +
+          '</b></div><div>' +
+          t.gate +
+          ' <b>' +
+          r.opened
+            .map(
+              (at, i) =>
+                stations[i].id + ' ' + ((at ?? Infinity) <= this.cursor ? t.gateOpen : t.locked),
+            )
+            .join('　') +
+          '</b></div>'
+        if (r.outages.some((o) => o.tick === this.cursor)) text += '<div>' + t.unpowered + '</div>'
+      } else
+        text +=
+          '<div>' + t.recordedRoute + ' · ' + t.gate + ' / ' + t.power + ' ' + t.pending + '</div>'
+    } else if (data) {
       const { pose: p, pad, result } = data
       text += `<div>${t.position} (X, Z) <b>${p.x.toFixed(2)}, ${p.z.toFixed(2)}</b></div>
       <div>${t.direction} (X, Z) <b>${p.dx.toFixed(2)}, ${p.dz.toFixed(2)}</b></div>

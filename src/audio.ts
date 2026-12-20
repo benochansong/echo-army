@@ -38,6 +38,15 @@ export class Sound {
   }
   play(event: Signal) {
     switch (event.type) {
+      case 'gate':
+        this.tone(170, 45, 0.24, 'sawtooth')
+        break
+      case 'power':
+        this.tone(420, 1040, 0.28)
+        break
+      case 'outage':
+        this.tone(650, 150, 0.25)
+        break
       case 'cue': {
         const f = [523, 659, 784][event.index]
         this.tone(f, f, 0.17)

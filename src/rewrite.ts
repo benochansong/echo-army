@@ -1,3 +1,4 @@
+import { partitions, fixed, bodyRadius, reviewRelay } from './relay'
 import { shutters, forecast } from './sync'
 import { covered, overlaps, type Wall } from './walls'
 import { config, traceShot } from './sentinel'
@@ -7,21 +8,24 @@ import { summarize, type Span, type Track } from './timeline'
 // Return an error key so validation and presentation use the same rule.
 export function invalid(poses: Recording, cross = false, walls: readonly Wall[] = []) {
   if (poses.length !== DURATION) return 'incomplete'
+  const relay = walls === partitions
+  const radius = relay ? bodyRadius : cross ? config.soldier : 0.35
   let next = 0
   for (let i = 0; i < DURATION; i++) {
     const p = poses[i],
       prev = poses[i - 1] ?? START
     if (!p) return 'incomplete'
     if (
-      walls.some((w) => overlaps(w, p, cross ? config.soldier : 0.35)) ||
+      (relay && p.fired) ||
+      (relay ? fixed : walls).some((w) => overlaps(w, p, radius)) ||
       ![p.x, p.z, p.dx, p.dz].every(Number.isFinite) ||
       typeof p.fired !== 'boolean' ||
-      Math.max(Math.abs(p.x), Math.abs(p.z)) >
-        ARENA_HALF - (cross ? config.soldier : 0.35) + 1e-8 ||
-      (cross
-        ? Math.hypot(p.x, p.z) < config.radius + config.soldier - 1e-8
-        : Math.hypot(p.x - CORE.x, p.z - (walls === shutters ? 0 : CORE.z)) <
-          CORE_RADIUS + 0.35 - 1e-8) ||
+      Math.max(Math.abs(p.x), Math.abs(p.z)) > ARENA_HALF - radius + 1e-8 ||
+      (!relay &&
+        (cross
+          ? Math.hypot(p.x, p.z) < config.radius + config.soldier - 1e-8
+          : Math.hypot(p.x - CORE.x, p.z - (walls === shutters ? 0 : CORE.z)) <
+            CORE_RADIUS + 0.35 - 1e-8)) ||
       Math.abs(Math.hypot(p.dx, p.dz) - 1) > 1e-8 ||
       Math.hypot(p.x - prev.x, p.z - prev.z) > 5 / HZ + 1e-8 ||
       (p.fired && i < next)
@@ -67,6 +71,10 @@ export function compare(
     actual: [],
   }))
   const metrics = rows.map(({ actions, poses }) => ({
+    relay:
+      walls === partitions
+        ? reviewRelay(echoes.map((r, i) => (i === slot - 1 ? poses : r)))
+        : undefined,
     sync:
       walls === shutters
         ? forecast(
@@ -87,7 +95,7 @@ export function compare(
       ? actions.shots.filter((t) => traceShot(poses[t], walls).distance !== null).length
       : 0,
     both:
-      cross || walls === shutters
+      cross || walls === partitions || walls === shutters
         ? 0
         : cooperation(echoes.map((tape, i) => (i === slot - 1 ? poses : tape))),
   }))
