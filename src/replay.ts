@@ -1,8 +1,9 @@
+import type { Movie, Event } from './legion'
 import type { Film } from './archive'
 import { HZ, REWIND } from './rules'
 import type { Fact } from './feedback'
 
-export class Playback {
+export class Playback<F extends Movie = Film> {
   index: number
   all = false
   position = 0
@@ -17,7 +18,7 @@ export class Playback {
   b = -1
   looping = false
   private initial = true
-  constructor(readonly films: readonly Film[]) {
+  constructor(readonly films: readonly F[]) {
     this.index = films.length - 1
   }
   get film() {
@@ -85,7 +86,7 @@ export class Playback {
   }
   advance(
     seconds: number,
-    emit: (e: Fact) => void = () => {},
+    emit: (e: Fact | Event) => void = () => {},
     transition: (kind: 'wrap' | 'gap' | 'pulse' | 'round') => void = () => {},
   ) {
     const dispatch = () => {

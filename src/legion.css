@@ -1,0 +1,278 @@
+#modeSwitch {
+  position: absolute;
+  right: 3vw;
+  top: 13vh;
+  display: flex;
+}
+.legion #home,
+.legion #options,
+.legion #sky,
+.legion #vignette,
+.screening #legion {
+  display: none !important;
+}
+#legion {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#legion button,
+#legion article,
+#legion select,
+#lgPaused {
+  pointer-events: auto;
+}
+#legion button,
+#modeSwitch button,
+#legion select {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 3px;
+  margin: 3px;
+  background: #122b40;
+  color: white;
+}
+#legion button.hot,
+#modeSwitch button.hot,
+#legion button:hover,
+#modeSwitch button:hover {
+  background: var(--aqua);
+  color: #041624;
+}
+#legion h3 {
+  font: 700 32px var(--cond);
+  margin: 0 0 10px;
+}
+#legion small,
+#legion p {
+  font-size: 12px;
+  color: #a8c2d8;
+  line-height: 1.55;
+}
+#legion p {
+  margin: 10px 0;
+}
+#legion .short {
+  color: #ff9665;
+}
+#legion article,
+#lgPaused {
+  background: #081828f5;
+  border: 1px solid #304964;
+  border-top: 3px solid var(--aqua);
+  padding: 20px;
+  border-radius: 5px;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  max-height: 82vh;
+  overflow: auto;
+}
+#legion .formation {
+  right: 2vw;
+  width: 310px;
+}
+#legion #lgLaunch {
+  width: 100%;
+  margin: 14px 0 0;
+  height: 42px;
+  font-size: 15px;
+}
+#lgMap {
+  width: 100%;
+  height: 66px;
+  background: #0f2940;
+}
+.groupTotals {
+  margin: 7px 0;
+  display: grid;
+  gap: 3px;
+  line-height: 1.35;
+}
+.groupTotals b {
+  color: var(--aqua);
+  margin-right: 12px;
+}
+#lgTarget,
+#lgSource {
+  max-width: 172px;
+}
+.lgHead {
+  display: flex;
+  align-items: center;
+  gap: 1vw;
+  padding: 12px 2vw;
+  height: 64px;
+  background: #081624;
+  border-bottom: 1px solid #244258;
+}
+.lgHead strong {
+  color: var(--aqua);
+  font: 20px var(--cond);
+}
+#lgTime {
+  color: var(--gold);
+  font-size: 17px;
+}
+#lgNext {
+  font-weight: 700;
+}
+#lgMeters {
+  display: flex;
+  justify-content: center;
+  gap: 1%;
+  margin-top: 0;
+}
+#legion #lgMeters button {
+  width: 15%;
+  position: relative;
+  font-weight: 800;
+}
+#lgMeters button:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--hp);
+  height: 3px;
+  background: #ff9164;
+}
+#lgMeters span {
+  margin-left: 6px;
+}
+#lgAlert {
+  text-align: center;
+  font-weight: 650;
+  position: absolute;
+  top: 110px;
+  width: 100%;
+  text-shadow: 0 2px 5px black;
+}
+#lgAlert.danger {
+  color: #ffad87;
+  font-size: 16px;
+}
+.lgFoot {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  padding: 12px 4vw;
+  background: #081624;
+  border-top: 1px solid #294456;
+  line-height: 1.7;
+  text-align: center;
+}
+#lgHealth {
+  color: var(--gold);
+  font-weight: 650;
+}
+#lgTimeline {
+  width: 100%;
+  height: 66px;
+  display: block;
+  background: linear-gradient(to right, transparent 35px, #112336 35px);
+}
+#legion:has(#lgMeters .hot) #lgTimeline {
+  height: 130px;
+}
+#lgTags i {
+  position: absolute;
+  font-size: 10px;
+  transform: translate(-50%, -50%);
+  font-style: normal;
+  background: #061122de;
+  color: #9effef;
+  padding: 0 2px;
+}
+#lgTags i:first-child {
+  color: var(--gold);
+  font-size: 15px;
+  background: none;
+  text-shadow: 0 1px 3px black;
+}
+#legion .lgResult,
+#lgPaused {
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  width: min(640px, 90vw);
+  box-shadow: 0 0 0 100vw #0107158f;
+}
+#legion table {
+  width: 100%;
+  margin: 14px 0;
+  border-collapse: collapse;
+}
+#legion td {
+  padding: 3px;
+  border-top: 1px solid #274058;
+}
+#legion th {
+  color: #a1bfd6;
+  font-size: 12px;
+  padding: 5px;
+}
+body.legion nav {
+  top: 12px;
+  right: 16px;
+}
+body.legion #commitState {
+  top: auto;
+  bottom: 6px;
+  right: 8px;
+  left: auto;
+}
+@media (max-width: 1120px) {
+  .lgHead strong {
+    font-size: 16px;
+  }
+  #lgNext,
+  #lgTime {
+    font-size: 12px;
+  }
+  #legion button {
+    padding: 4px 8px;
+  }
+}
+#legion small {
+  display: inline;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#legion #lgPaused {
+  top: 41%;
+  box-shadow: none;
+  width: auto;
+  white-space: nowrap;
+  padding: 9px;
+}
+#legion #lgPaused #lgLaunch {
+  width: auto;
+  margin: 0;
+  height: 32px;
+  font-size: 12px;
+}
+#lgTimeline {
+  background:
+    linear-gradient(
+      to right,
+      transparent var(--cursor),
+      white var(--cursor),
+      white calc(var(--cursor) + 1px),
+      transparent calc(var(--cursor) + 1px)
+    ),
+    #112336;
+}
+#legion #lgTags i:first-child {
+  z-index: 1;
+}
+#legion .lgResult {
+  max-height: 88vh;
+}
+#modeSwitch {
+  z-index: 1;
+}

@@ -1,3 +1,5 @@
+import { Legion } from './legionUI'
+import './legion.css'
 import { Locker } from './library'
 import { modes } from './records'
 import { Player } from './player'
@@ -94,6 +96,14 @@ const locker: Locker = new Locker(
   (films) => player.open(films),
   () => mission.archive.run,
 )
+const legion = new Legion(
+  renderer,
+  audio,
+  locker.db,
+  () => lang === 'ko',
+  refresh,
+  (f) => player.open([f]),
+)
 function options() {
   audio.start()
   prefs.innerHTML =
@@ -181,6 +191,7 @@ Object.defineProperty(window, 'echoDiagnostics', {
   value: () => ({
     ...arena.diagnostics(),
     voices: audio.active,
+    army: legion.battle?.tick,
     volume: audio.volume,
     settings: { ...settings },
     geometry: renderer.info.memory.geometries,
@@ -268,6 +279,7 @@ function practiceSignal(event: Fact) {
   if (event.type === 'shot' && event.shot.personal) audio.play(event)
 }
 function translate() {
+  legion.translate()
   locker.paint()
   t = copy[lang]
   setText(el('options'), '⚙  ' + t.options)
@@ -585,6 +597,11 @@ let lastTick = -1,
   lastPrep = -1
 function refresh() {
   if (player.active) return player.refresh()
+  if (legion.active) {
+    legion.layout()
+    legion.frame(performance.now())
+    return
+  }
   const m = world()
   const ready = m.phase === 'ready'
   home.hidden = !ready
@@ -774,6 +791,7 @@ menu.onpointermove = (e) => {
 window.addEventListener('keydown', (e) => {
   if (prefs.open || locker.dialog.open) return
   if (player.active) return player.key(e)
+  if (legion.active) return legion.key(e)
   if (finale.running) {
     if (!e.repeat && e.code === 'Enter') {
       e.preventDefault()
@@ -817,6 +835,7 @@ window.addEventListener('keydown', (e) => {
 })
 window.addEventListener('keyup', (e) => {
   if (player.active) return player.keys.delete(e.code)
+  if (legion.active) return legion.key(e, true)
   if (keys.has(e.code)) {
     advance()
     keys.delete(e.code)
@@ -841,17 +860,20 @@ window.addEventListener('pointerup', (e) => {
 window.addEventListener('pointercancel', clearInput)
 window.addEventListener('blur', () => {
   if (player.active) return player.pause()
+  if (legion.active) return legion.pause()
   if (finale.running) pauseFinal(true)
   else if (world().active) pause()
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && player.active) return player.pause()
+  if (document.hidden && legion.active) return legion.pause()
   if (document.hidden && finale.running) pauseFinal(true)
   else if (document.hidden && world().active) pause()
 })
 window.addEventListener('resize', resize)
 function frame(now: number) {
   if (player.active) return player.frame(now)
+  if (legion.active) return legion.frame(now)
   const m = world()
   audio.frame()
   m.advance(now, sample)
@@ -879,5 +901,7 @@ function loop(now: number) {
 }
 translate()
 resize()
-void locker.init()
+void locker.init().then(() => {
+  if (locker.db.data.legion) legion.open(locker.db.data.legion, false)
+})
 requestAnimationFrame(loop)

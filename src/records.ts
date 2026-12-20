@@ -1,9 +1,18 @@
-import type { Film } from './archive'
+import { slots, indexFor, type Movie, type Formation, type Size } from './legion'
 import { freeze } from './archive'
 import type { Mission, Recording, Mode, Pose } from './simulation'
 import type { Lang } from './text'
 export const modes: Mode[] = [false, true, 'dead', 'sync', 'relay', 'chronos']
-export const names = ['TWIN LOCK', 'CROSS FIRE', 'DEAD ANGLE', 'SYNC STRIKE', 'RELAY', 'CHRONOS']
+export const names = [
+  'TWIN LOCK',
+  'CROSS FIRE',
+  'DEAD ANGLE',
+  'SYNC STRIKE',
+  'RELAY',
+  'CHRONOS',
+  'LEGION 30',
+  'LEGION 50',
+]
 export type Preferences = {
   lang: Lang
   muted: boolean
@@ -16,18 +25,20 @@ export type Preferences = {
 type Tape = { slot: number; poses: Recording; end: 'TIMEOUT' | 'DEATH' }
 type Entry = { id: string; mode: number; date: number; round: number; refs: number[] }
 export type Checkpoint = Entry & { revision: number; tapes: Tape[]; backup?: Tape }
-export type Result = Omit<Entry, 'refs'> & { won: boolean; ticks: number }
+export type Result = Omit<Entry, 'refs'> & { won: boolean; ticks: number; impacts?: number }
 export type Listing = Result & { favorite: boolean; refs: number[]; bytes: number; version: number }
 export type Catalog = {
   format: number
   rules: number
   token: string
+  formations?: Formation[]
+  legion?: Size
   settings?: Preferences
   checkpoints: Checkpoint[]
   history: Result[]
   index: Listing[]
 }
-export type Backup = { app: string; catalog: Catalog; films: Film[]; include: boolean }
+export type Backup = { app: string; catalog: Catalog; films: Movie[]; include: boolean }
 export const limit = 64 * 1024 * 1024
 export const blank = (): Catalog => ({
   format: 1,
@@ -45,7 +56,13 @@ export function progress(c: Catalog, mode: number) {
     wins = entries.filter((e) => e.won)
   let best: Result | undefined
   for (const e of wins)
-    if (!best || e.round < best.round || (e.round === best.round && e.ticks < best.ticks)) best = e
+    if (
+      !best ||
+      (mode >= 6
+        ? e.ticks < best.ticks || (e.ticks === best.ticks && e.impacts! < best.impacts!)
+        : e.round < best.round || (e.round === best.round && e.ticks < best.ticks))
+    )
+      best = e
   return {
     best,
     wins: wins.length,
@@ -74,7 +91,7 @@ export function checkpoint(m: Mission): Checkpoint {
     backup: m.undoTape && tape(m.undoTape.poses, m.undoTape.slot),
   }
 }
-export function resumeData(cp: Checkpoint, rounds: readonly Film[]) {
+export function resumeData(cp: Checkpoint, rounds: readonly Movie[]) {
   function restore(t: Tape): Recording {
     const poses = t.poses.slice()
     Object.defineProperties(poses, {
@@ -83,9 +100,10 @@ export function resumeData(cp: Checkpoint, rounds: readonly Film[]) {
     })
     return freeze(poses)
   }
+  if (rounds.some((r) => r.missionId === 'legion')) throw Error('corrupt')
   return {
     run: cp.id,
-    rounds,
+    rounds: rounds.filter((r) => r.missionId !== 'legion'),
     tapes: cp.tapes.map(restore),
     backup: cp.backup && { slot: cp.backup.slot, poses: restore(cp.backup) },
   }
@@ -108,13 +126,14 @@ function base(e: Entry | Result) {
   check(
     typeof e.id === 'string' &&
       /^[0-9a-f]{32}$/.test(e.id) &&
-      int(e.mode, 0, 5) &&
+      int(e.mode, 0, 7) &&
       int(e.round, 1, 6) &&
       int(e.date, 0, 8640000000000000),
   )
 }
 export function validateCheckpoint(cp: Checkpoint) {
   base(cp)
+  check(cp.mode < 6)
   check(
     int(cp.revision, 1, Number.MAX_SAFE_INTEGER) &&
       Array.isArray(cp.tapes) &&
@@ -169,9 +188,61 @@ export function recover(c: Catalog) {
   }
   return clean
 }
+export function validateFormation(f: Formation) {
+  check(
+    f.version === 1 &&
+      [30, 50].includes(f.size) &&
+      Array.isArray(f.sources) &&
+      f.sources.length > 0 &&
+      Array.isArray(f.defaults) &&
+      f.defaults.length === 5 &&
+      Array.isArray(f.slots) &&
+      f.slots.length === f.size,
+  )
+  const ids = new Set<string>()
+  for (const s of f.sources) {
+    check(
+      typeof s.id === 'string' &&
+        /^[a-f0-9]{32}$/.test(s.id) &&
+        !ids.has(s.id) &&
+        Array.isArray(s.poses) &&
+        s.poses.length === 900,
+    )
+    ids.add(s.id)
+    let prev = { x: 0, z: 8 },
+      last = -12
+    for (const [i, p] of s.poses.entries()) {
+      pose(p)
+      check(
+        Math.abs(p.x) <= 0.5 &&
+          p.z >= 0 &&
+          p.z <= 10 &&
+          Math.hypot(prev.x - p.x, prev.z - p.z) <= 5 / 60 + 1e-8,
+      )
+      if (p.fired) {
+        check(i - last >= 12)
+        last = i
+      }
+      prev = p
+    }
+  }
+  for (const id of f.defaults) check(ids.has(id))
+  for (const [i, s] of slots(f.size).entries()) {
+    const a = f.slots[i]
+    check(a.id === s.id && a.g === s.g && a.x === s.x && a.z === s.z)
+  }
+  check(f.overrides && typeof f.overrides === 'object' && !Array.isArray(f.overrides))
+  for (const [k, v] of Object.entries(f.overrides))
+    check(f.slots.some((s) => s.id === k) && ids.has(v))
+}
 export function validateCatalog(c: Catalog) {
   check(c.format === 1 && c.rules === 1, 'version')
   check(typeof c.token === 'string')
+  if (c.legion !== undefined) check([30, 50].includes(c.legion))
+  if (c.formations !== undefined) {
+    check(Array.isArray(c.formations) && unique(c.formations.map((f) => f.size)))
+    for (const f of c.formations) validateFormation(f)
+  }
   const s = c.settings
   if (s)
     check(
@@ -194,7 +265,9 @@ export function validateCatalog(c: Catalog) {
   for (const e of c.history) {
     base(e)
     check(
-      typeof e.won === 'boolean' && (e.won || e.round === 6) && int(e.ticks, 0, e.won ? 899 : 900),
+      typeof e.won === 'boolean' &&
+        (e.mode >= 6 ? e.round === 1 && int(e.impacts!, 0, 4) : e.won || e.round === 6) &&
+        int(e.ticks, 0, e.won ? 899 : 900),
     )
   }
   for (const e of c.index) {
@@ -215,7 +288,67 @@ export function validateCatalog(c: Catalog) {
     )
   }
 }
-export function validateFilm(f: Film, id: string, round: number, mode: number) {
+export function validateFilm(f: Movie, id: string, round: number, mode: number) {
+  if (f.missionId === 'legion') {
+    validateFormation(f.plan)
+    check(
+      round === 1 &&
+        f.roundId === 1 &&
+        f.attemptId === id &&
+        indexFor(f.plan.size) === mode &&
+        f.schemaVersion === 1 &&
+        f.tickRate === 60 &&
+        int(f.lastTick, 0, 899) &&
+        f.duration === (f.endReason === 'TIMEOUT' ? 900 : f.lastTick) &&
+        ['ARMOR', 'TIMEOUT', 'VICTORY', 'DEATH'].includes(f.endReason),
+    )
+    check(
+      Array.isArray(f.frames) &&
+        f.frames.length === f.lastTick + 1 &&
+        Array.isArray(f.markers) &&
+        f.breaks.length === 2,
+    )
+    for (const [t, a] of f.frames.entries()) {
+      const p = a.p
+      check(
+        [p.x, p.z, p.dx, p.dz].every(Number.isFinite) &&
+          Math.abs(p.x) <= 22 &&
+          p.z >= 0 &&
+          p.z <= 13 &&
+          typeof p.fired === 'boolean' &&
+          Math.abs(Math.hypot(p.dx, p.dz) - 1) < 1e-6,
+      )
+      check(
+        int(a.hp, 0, 100) &&
+          int(a.core, 0, 100) &&
+          Array.isArray(a.towers) &&
+          a.towers.length === 5 &&
+          Array.from(a.towers).every((n) => int(n, 0, f.plan.size * 16)) &&
+          Array.isArray(a.events),
+      )
+      if (a.warning) check(Number.isFinite(a.warning.x) && int(a.warning.at, t, 899))
+      const shots = new Set<number>()
+      for (const [i, e] of a.events.entries()) {
+        check(e.tick === t && e.key === t + '/' + i && typeof e.type === 'string')
+        if (e.type === 'shot') {
+          const h = e.shot
+          check(
+            int(h.actor, 0, f.plan.size) &&
+              !shots.has(h.actor) &&
+              [h.origin.x, h.origin.z, h.point?.x, h.point?.z, h.distance].every(Number.isFinite),
+          )
+          shots.add(h.actor)
+        }
+      }
+    }
+    for (const e of f.markers)
+      check(
+        int(e.tick, 0, f.lastTick) &&
+          f.frames[e.tick].events.some((a) => a.type === e.type && a.key === e.key),
+      )
+    return
+  }
+  check(mode < 6)
   check(
     f &&
       f.schemaVersion === 1 &&
@@ -393,6 +526,12 @@ export function decode(source: string) {
   return b
 }
 export function merge(c: Catalog, b: Backup, settings: boolean, replace: boolean) {
+  for (const f of b.catalog.formations ?? []) {
+    const list = (c.formations ??= [])
+    if (replace || !list.some((o) => o.size === f.size))
+      c.formations = [...list.filter((o) => o.size !== f.size), f]
+  }
+  if (settings) c.legion = b.catalog.legion
   if (settings && b.catalog.settings) c.settings = b.catalog.settings
   for (const e of b.catalog.history) if (!c.history.some((h) => h.id === e.id)) c.history.push(e)
   const done = new Set(c.history.map((h) => h.id))

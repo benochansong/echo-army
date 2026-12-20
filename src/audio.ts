@@ -80,14 +80,14 @@ export class Sound {
     osc.start(t)
     osc.stop(t + duration)
   }
-  play(event: Signal, screenX?: number) {
+  play(event: Signal, screenX?: number, squad?: string) {
     try {
-      this.mix(event, screenX)
+      this.mix(event, screenX, squad)
     } catch {
       /* Optional sound never owns combat state. */
     }
   }
-  private mix(event: Signal, screenX?: number) {
+  private mix(event: Signal, screenX?: number, squad?: string) {
     switch (event.type) {
       case 'break':
         this.tone(
@@ -156,7 +156,8 @@ export class Sound {
       case 'shot': {
         const s = event.shot
         const pan = Math.max(-0.68, Math.min(0.68, screenX ?? s.origin.x / 12))
-        const key = s.personal ? 'player' : pan < -0.2 ? 'left' : pan > 0.2 ? 'right' : 'center'
+        const key =
+          squad ?? (s.personal ? 'player' : pan < -0.2 ? 'left' : pan > 0.2 ? 'right' : 'center')
         if (!this.grouped.has(key)) {
           this.grouped.add(key)
           this.tone(

@@ -69,7 +69,7 @@ export class Screening {
     if (film.frames[0].relay) m.relay = new Relay()
     if (film.frames[0].strike) m.strike = new Strike()
   }
-  sample(c: Playback) {
+  sample(c: Pick<Playback, 'tick' | 'position' | 'extra' | 'stage'>) {
     const m = this.m,
       t = c.tick,
       f = this.film.frames[t],
@@ -117,7 +117,13 @@ export class Screening {
     if (m.relay) Object.assign(m.relay, f.relay)
     return f
   }
-  camera(aspect: number, mode: number, id: number, free: Orbit, c: Playback) {
+  camera(
+    aspect: number,
+    mode: number,
+    id: number,
+    free: Orbit,
+    c: Pick<Playback, 'tick' | 'extra' | 'stage'>,
+  ) {
     const t = c.tick,
       f = this.film.frames[t],
       m = this.m

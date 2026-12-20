@@ -1,5 +1,6 @@
 import * as T from 'three'
-import type { Film } from './archive'
+import { letters, type Movie } from './legion'
+import { bastion } from './bastion'
 import type { Arena } from './arena'
 import type { Sound } from './audio'
 import type { Text } from './text'
@@ -15,7 +16,7 @@ export class Player {
   private view = document.createElement('div')
   private bar = document.createElement('div')
   private ui = document.createElement('div')
-  private c?: Playback
+  private c?: Playback<Movie>
   private scene?: Screening
   private last = 0
   private mode = 0
@@ -79,6 +80,12 @@ export class Player {
         case 'shotView':
           this.mode = n
           break
+        case 'squadFollow':
+          if (c.film.missionId === 'legion') {
+            this.actor = n < 0 ? 0 : (n * c.film.plan.size) / 5 + 1
+            this.mode = 2
+          }
+          break
         case 'subject':
           this.mode = 2
           this.actor = n
@@ -100,7 +107,7 @@ export class Player {
       this.view.focus()
     }
   }
-  open(films: readonly Film[]) {
+  open(films: readonly Movie[]) {
     if (!films.length) return
     this.c = new Playback(films)
     this.mode = this.actor = this.ratio = 0
@@ -117,6 +124,7 @@ export class Player {
     this.pause()
     this.arena.reset()
     this.root.hidden = true
+    if (this.c?.film.missionId === 'legion') bastion.setPlan()
     this.c = this.scene = undefined
     document.body.classList.remove('screening')
     this.ui.replaceChildren()
@@ -134,6 +142,7 @@ export class Player {
   private restore() {
     const c = this.c!
     this.arena.reset()
+    if (c.film.missionId === 'legion') return
     for (let i = Math.max(0, c.tick - 16); i <= c.tick; i++)
       for (const e of c.film.frames[i].events) if (e.type === 'shot') this.arena.fire(e.shot, i + 1)
   }
@@ -181,7 +190,9 @@ export class Player {
       c = this.c!
     if (k === 'Tab') {
       if (document.activeElement !== this.view || e.shiftKey) return
-      this.actor = (this.actor + 1) % c.film.start.length
+      this.actor =
+        (this.actor + 1) %
+        (c.film.missionId === 'legion' ? c.film.plan.size + 1 : c.film.start.length)
       this.mode = 2
     } else if (e.target instanceof HTMLSelectElement && k !== 'Escape') return
     else if (k === 'ArrowRight' || k === 'ArrowLeft')
@@ -218,11 +229,18 @@ export class Player {
       t = this.text(),
       l = t.cin
     c.auto = this.mode === 0
+    const army = f.missionId === 'legion' ? f.plan : undefined
+    const group = army && this.actor ? army.slots[this.actor - 1].g : -1
     this.ui.innerHTML = `<button id="leaveFilm">‹ ${t.back}</button><strong>ECHO REPLAY</strong>
  <select id="loops"><option value="-1">${l.all}</option>${options(c.films.map((r) => t.loop + ' ' + r.roundId))}</select>
  <select id="shotView">${options(l.cams.map((s, i) => i + 1 + ' · ' + s))}</select>
- <select id="subject">${options(f.start.map((_, i) => (i ? 'E' + i : t.you)))}</select>
+ ${army ? '<select id="squadFollow"><option value="-1">' + t.you + '</option>' + options([...letters]) + '</select>' : ''}
+ <select id="subject">${f.missionId === 'legion' ? '<option value="0">' + t.you + '</option>' + f.plan.slots.map((s, i) => (s.g === group ? '<option value="' + (i + 1) + '">' + s.id + '</option>' : '')).join('') : options(f.start.map((_, i) => (i ? 'E' + i : t.you)))}</select>
  <label>${l.frame} <select id="format">${options(['16:9', '9:16', '1:1'])}</select></label>`
+    if (army) {
+      this.node('loops').hidden = true
+      ;(this.node('squadFollow') as HTMLSelectElement).value = String(group)
+    }
     this.view.innerHTML = '<b id="readout"></b><strong id="gap"></strong>'
     this.bar.innerHTML = `<div><output id="stamp"></output><span id="message"></span><button id="hideFilm">${l.hint}</button></div>
  <input aria-label="${t.replay}" id="filmTime" type="range" min="0" max="${f.lastTick}" step="1">
@@ -230,7 +248,7 @@ export class Player {
  <button id="slowFilm" aria-pressed="${c.slow}">${l.slow}</button>
  <button id="inFilm">I · ${c.a < 0 ? '—' : time(c.a)}</button><button id="outFilm">O · ${c.b < 0 ? '—' : time(c.b)}</button>
  <button id="repeatFilm" aria-pressed="${c.looping}">↻ ${l.repeat}</button>
- <select id="events"><option value="-1">${l.events} · ${f.markers.length}</option>${f.markers.map((e) => '<option value="' + e.tick + '">' + time(e.tick) + ' · ' + l[e.type as keyof typeof l] + (e.type === 'break' ? (e.part ? ' R' : ' L') : '') + '</option>').join('')}</select>
+ <select id="events"><option value="-1">${l.events} · ${f.markers.length}</option>${f.markers.map((e) => '<option value="' + e.tick + '">' + time(e.tick) + ' · ' + (army && e.type === 'break' ? '◆' : e.type === 'lost' ? t.lost : e.type === 'warning' ? '⚠' : l[e.type as keyof typeof l]) + (e.type === 'break' ? (army ? ' ' + letters[e.part] : e.part ? ' R' : ' L') : '') + '</option>').join('')}</select>
  <button id="skipFilm">${t.skip}</button></div>`
     for (const [k, v] of Object.entries({
       loops: c.all ? -1 : c.index,
@@ -257,7 +275,7 @@ export class Player {
     c.advance(
       dt,
       (e) => {
-        if (e.type === 'shot') this.arena.fire(e.shot, e.tick + 1)
+        if (e.type === 'shot' && c.film.missionId !== 'legion') this.arena.fire(e.shot, e.tick + 1)
         const p =
           e.type === 'shot'
             ? e.shot.origin
@@ -271,6 +289,9 @@ export class Player {
         this.audio.play(
           e.type === 'won' && c.film.missionId === 'chronos' ? { type: 'finish' } : e,
           pan,
+          c.film.missionId === 'legion' && e.type === 'shot' && e.shot.actor
+            ? 'g' + c.film.plan.slots[e.shot.actor - 1].g
+            : undefined,
         )
       },
       (kind) => {
@@ -294,10 +315,6 @@ export class Player {
     const f = c.film,
       t = this.text(),
       r = this.renderer
-    if (this.scene?.film !== f) this.scene = new Screening(f)
-    const s = this.scene,
-      a = s.sample(c),
-      m = s.m
     const ratio = [16 / 9, 9 / 16, 1][this.ratio],
       height = Math.min(innerHeight - (this.clean ? 0 : 198), innerWidth / ratio),
       width = height * ratio
@@ -309,42 +326,68 @@ export class Player {
       width: width + 'px',
       height: height + 'px',
     })
-    this.camera = s.camera(ratio, this.mode, this.actor, this.orbit, c)
-    r.clear()
-    r.setViewport(x, y, width, height)
-    r.setScissor(x, y, width, height)
-    r.setScissorTest(true)
-    try {
-      const cinema = m.phase === 'won' ? c.extra : 0
-      this.arena.draw(r, m, Math.min(1, cinema / 0.47), cinema, this.camera, a)
-    } finally {
-      r.setScissorTest(false)
-      r.setViewport(0, 0, innerWidth, innerHeight)
+    if (f.missionId === 'legion') {
+      const end = c.stage === 'finale' || c.stage === 'end' ? Math.min(1, c.extra / c.finale) : 0
+      this.camera = bastion.replay(f, c.tick, this.mode, this.actor, ratio, this.orbit, end)
+      r.clear()
+      r.setViewport(x, y, width, height)
+      r.setScissor(x, y, width, height)
+      r.setScissorTest(true)
+      try {
+        bastion.render(r, this.camera, c.tick, f.frames, -1, undefined, end, this.actor)
+      } finally {
+        r.setScissorTest(false)
+        r.setViewport(0, 0, innerWidth, innerHeight)
+      }
+      const a = f.frames[c.tick]
+      this.node('readout').textContent =
+        (this.actor ? f.plan.slots[this.actor - 1].id : t.you) +
+        ' · HP ' +
+        a.hp +
+        ' · ◈ ' +
+        a.core +
+        ' · ' +
+        a.towers.join('/')
+    } else {
+      if (this.scene?.film !== f) this.scene = new Screening(f)
+      const s = this.scene,
+        a = s.sample(c),
+        m = s.m
+      this.camera = s.camera(ratio, this.mode, this.actor, this.orbit, c)
+      r.clear()
+      r.setViewport(x, y, width, height)
+      r.setScissor(x, y, width, height)
+      r.setScissorTest(true)
+      try {
+        const cinema = m.phase === 'won' ? c.extra : 0
+        this.arena.draw(r, m, Math.min(1, cinema / 0.47), cinema, this.camera, a)
+      } finally {
+        r.setScissorTest(false)
+        r.setViewport(0, 0, innerWidth, innerHeight)
+      }
+      const id = this.actor,
+        why = reason(a, id)
+      const end = a.deaths?.[id] ?? a.ended?.[id] ?? a.relay?.blocks[id]?.tick
+      const p = a.relay?.blocks[id]?.pose ?? f.frames[end ?? c.tick]?.actors[id]
+      this.node('readout').textContent =
+        (id ? 'E' + id : t.you) +
+        ' · ' +
+        (why
+          ? t.cin[why] + (p ? ' @ ' + p.x.toFixed(1) + ', ' + p.z.toFixed(1) : '')
+          : a.health
+            ? 'HP ' + a.health[id]
+            : '') +
+        '   ' +
+        (a.boss
+          ? a.boss.hp.join(' / ')
+          : a.relay
+            ? a.relay.frame.charge.join(' / ')
+            : a.strike
+              ? ''
+              : '◈ ' + a.hp)
     }
-    const id = this.actor,
-      why = reason(a, id)
-    const end = a.deaths?.[id] ?? a.ended?.[id] ?? a.relay?.blocks[id]?.tick
-    const p = a.relay?.blocks[id]?.pose ?? f.frames[end ?? c.tick]?.actors[id]
-    this.node('readout').textContent =
-      (id ? 'E' + id : t.you) +
-      ' · ' +
-      (why
-        ? t.cin[why] + (p ? ' @ ' + p.x.toFixed(1) + ', ' + p.z.toFixed(1) : '')
-        : a.health
-          ? 'HP ' + a.health[id]
-          : '') +
-      '   ' +
-      (a.boss
-        ? a.boss.hp.join(' / ')
-        : a.relay
-          ? a.relay.frame.charge.join(' / ')
-          : a.strike
-            ? ''
-            : '◈ ' + a.hp)
     this.node('stamp').textContent =
-      t.loop +
-      ' ' +
-      f.roundId +
+      (f.missionId === 'legion' ? 'LEGION ' + f.plan.size : t.loop + ' ' + f.roundId) +
       '   ' +
       time(c.position) +
       ' / ' +

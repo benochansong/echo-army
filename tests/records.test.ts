@@ -92,8 +92,9 @@ it('rejects truncated, incompatible, out of range and dangling records', () => {
     (b: Backup) => b.catalog.format++,
     (b: Backup) => b.films.pop(),
     (b: Backup) => b.catalog.checkpoints[0].tapes[0].slot++,
-    (b: Backup) => Object.assign(b.films[0].frames[1].actors[0], { x: 13 }),
-    (b: Backup) => b.films[0].events.reverse(),
+    (b: Backup) =>
+      Object.assign((b.films[0] as import('../src/archive').Film).frames[1].actors[0], { x: 13 }),
+    (b: Backup) => (b.films[0] as import('../src/archive').Film).events.reverse(),
   ]) {
     const b = JSON.parse(raw)
     mutate(b)

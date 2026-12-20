@@ -1,4 +1,5 @@
-import { freeze, type Film } from './archive'
+import { freeze } from './archive'
+import { indexFor, type BattleFilm, type Formation, type Movie as Film, type Size } from './legion'
 import type { Mission } from './simulation'
 import {
   blank,
@@ -272,6 +273,41 @@ export class Library {
         }
       },
       films,
+      true,
+    )
+  }
+  formation(size?: Size, f?: Formation, remove = false) {
+    return this.change((c) => {
+      c.legion = size
+      if (f || remove)
+        c.formations = [...(c.formations ?? []).filter((o) => o.size !== size), ...(f ? [f] : [])]
+    })
+  }
+  sortie(f: BattleFilm) {
+    return this.change(
+      (c) => {
+        if (c.history.some((e) => e.id === f.attemptId)) return
+        const e = {
+          id: f.attemptId,
+          mode: indexFor(f.plan.size),
+          date: Date.now(),
+          round: 1,
+          won: f.endReason === 'VICTORY',
+          ticks: f.duration,
+          impacts: (100 - f.frames[f.lastTick].hp) / 25,
+        }
+        c.history.push(e)
+        c.index.push({
+          ...e,
+          refs: [1],
+          favorite: false,
+          version: 1,
+          bytes:
+            f.plan.sources.length * 90000 +
+            f.frames.reduce((n, a) => n + 180 + a.events.length * 270, 0),
+        })
+      },
+      [f],
       true,
     )
   }

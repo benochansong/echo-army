@@ -1,4 +1,4 @@
-import type { Film } from './archive'
+import type { Movie as Film } from './legion'
 import { Library, errorCode } from './storage'
 import {
   blank,
@@ -428,11 +428,7 @@ export class Locker {
           '</b><p>' +
           new Date(e.date).toLocaleString(this.prefs().lang) +
           ' · ' +
-          l.loop +
-          ' ' +
-          e.round +
-          ' · ' +
-          l.detail +
+          (e.mode >= 6 ? '⚡ ' + e.impacts + ' ·' : l.loop + ' ' + e.round + ' · ' + l.detail) +
           ' ' +
           time(e.ticks) +
           '</p>' +
@@ -606,6 +602,8 @@ export class Locker {
         await this.db.change(
           (c) => {
             delete c.settings
+            delete c.legion
+            delete c.formations
             Object.assign(c, blank())
           },
           [],
@@ -624,8 +622,13 @@ export class Locker {
     const collisions = c.checkpoints
       .filter((e) => old.checkpoints.some((o) => o.mode === e.mode))
       .map((e) => names[e.mode])
+    for (const f of c.formations ?? [])
+      if (old.formations?.some((o) => o.size === f.size)) collisions.push('LEGION ' + f.size)
     preview.innerHTML =
       '<h3></h3><p>' +
+      'LEGION × ' +
+      (c.formations?.length ?? 0) +
+      ' · ' +
       l.summary +
       ' ' +
       c.history.length +
