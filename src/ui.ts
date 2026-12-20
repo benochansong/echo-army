@@ -54,6 +54,8 @@ export const layout = `
     </main>
     <footer></footer>
   </section>
+  <button id="options"></button><dialog id="prefs"></dialog>
+ <div id="cinematic" hidden><button id="continueFx" hidden></button><button id="skip"></button></div>
   <nav><button id="lang"></button><button id="audio"></button><button id="pause">${icon('pause')}</button></nav>
   <section id="game" hidden>
     <header>

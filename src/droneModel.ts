@@ -77,6 +77,10 @@ export function droneModel(scene: T.Scene) {
   target.position.set(0, 0.04, -6)
   target.rotation.x = -Math.PI / 2
   root.add(target)
+  const recharge = new T.Mesh(new T.RingGeometry(1.64, 1.72, 60), blue)
+  recharge.rotation.x = -Math.PI / 2
+  recharge.position.y = 0.09
+  root.add(recharge)
   const beam = box(root, flat(0xff2446), 1, 0.06, 1, 0, 0.12, 0)
   const dots = Array.from({ length: 22 }, (_, i) =>
     box(pivot, red, 0.1, 0.04, 0.44, 0, 0.12, 0.4 + i * 0.8),
@@ -85,13 +89,26 @@ export function droneModel(scene: T.Scene) {
     root,
     draw(d: Sentinel, t: number, progress: number) {
       target.visible = !d.walls.length
+      recharge.visible = d.state === 'RECOVER'
+      recharge.geometry.setDrawRange(
+        0,
+        6 * Math.floor(60 * Math.min(1, Math.max(0, (t - d.lastFire) / config.recover))),
+      )
       pivot.rotation.y = d.angle
       ship.position.y = 1.26 + 0.1 * Math.sin(t * 0.062) - progress * 0.68
       wings.forEach((w, i) => {
         w.position.x = (i ? 1 : -1) * (0.84 + progress * 1.8)
         w.rotation.z = (i ? 1 : -1) * progress * 1.4
       })
-      red.color.setHex(d.state === 'DESTROYED' ? 0x292d39 : 0xff1434)
+      red.color.setHex(
+        d.state === 'DESTROYED'
+          ? 0x292d39
+          : d.state === 'RECOVER'
+            ? 0x68adff
+            : d.state === 'TRACK'
+              ? 0xffad46
+              : 0xff1434,
+      )
       glow.visible = d.state !== 'DESTROYED'
       const last = d.lastFire
       const angle = last >= 0 ? d.history[last].angle : d.angle

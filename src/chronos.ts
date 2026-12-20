@@ -136,6 +136,10 @@ export class Chronos extends Vitality {
         type: 'shot',
         shot: {
           actor: id,
+          part,
+          damage,
+          center: c.parts[part],
+          personal: false,
           origin: p,
           distance,
           hit: damage ? 'core' : part < 0 ? 'miss' : 'shield',
@@ -157,6 +161,7 @@ export class Chronos extends Vitality {
         this.hp[i] -= amount
         if (amount && !this.hp[i]) {
           this.until[i] = t + c.down
+          emit({ type: 'break', part: i, actor: b.id })
           this.breaks.push({ tick: t, part: i, actor: b.id })
         }
       }

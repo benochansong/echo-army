@@ -1,3 +1,4 @@
+import { limits, settings } from './feedback'
 import { chronosModel } from './chronosModel'
 import { chrono } from './chronos'
 import { relayModel } from './relayModel'
@@ -37,6 +38,9 @@ function makePad(scene: T.Group, index: number) {
   const power = flat(0x6383a2),
     face = flat(0x142337),
     border = steel(0x576781)
+  const signal = halo(scene, cyan, 2.3, 0.25)
+  let lit = false,
+    trigger = -100
   const path = [
     [x, 0],
     [x, -3],
@@ -78,6 +82,20 @@ function makePad(scene: T.Group, index: number) {
   )
   const glow = halo(pad, cyan, 5, 0.3)
   return (held: boolean, focus: boolean, t: number) => {
+    if ((held && !lit) || t < trigger) trigger = t
+    lit = held
+    const phase = (t - trigger) / 7
+    signal.visible = held && phase >= 0 && phase < 3 && !settings.reduced
+    if (signal.visible) {
+      const index = Math.floor(phase),
+        a = path[index],
+        b = path[index + 1]
+      signal.position.set(
+        a[0] + (b[0] - a[0]) * (phase - index),
+        0.32,
+        a[1] + (b[1] - a[1]) * (phase - index),
+      )
+    }
     power.color.setHex(held ? cyan : focus ? amber : 0xb5cee2)
     face.color.setHex(held ? 0x076767 : 0x15283d)
     glow.material.opacity = held ? 0.37 : 0.025
@@ -168,13 +186,11 @@ function actor(scene: T.Scene, index: number) {
   )
   shadow.rotation.x = -Math.PI / 2
   scene.add(shadow)
-  const trail = index
-    ? Array.from({ length: 5 }, () => {
-        const dot = halo(scene, cyan, 0.89, 0)
-        dot.material.opacity = 0.16
-        return dot
-      })
-    : []
+  const trail = Array.from({ length: 5 }, () => {
+    const dot = halo(scene, cyan, 0.89, 0)
+    dot.material.opacity = 0.16
+    return dot
+  })
   const particles = Array.from({ length: 10 }, () =>
     box(scene, flat(0xff9258), 0.12, 0.16, 0.11, 0, 0, 0),
   )
@@ -189,46 +205,73 @@ function actor(scene: T.Scene, index: number) {
 }
 
 function makeEffect(scene: T.Scene) {
-  const mat = new T.MeshBasicMaterial({ transparent: true, depthWrite: false })
-  const line = box(scene, mat, 0.054, 0.054, 1, 0, 0, 0)
-  const splash = new T.Mesh(new T.TorusGeometry(1, 0.05, 6, 24), mat)
-  const sparks = Array.from({ length: 7 }, () => box(scene, mat, 0.088, 0.17, 0.09, 0, 0, 0))
-  const flash = halo(scene, 0xffffff, 1.76, 0)
+  const tracer = new T.MeshBasicMaterial({ transparent: true, depthWrite: false })
+  const mat = tracer.clone()
+  const line = box(scene, tracer, 0.047, 0.047, 1, 0, 0, 0)
+  const splash = new T.Mesh(new T.TorusGeometry(1, 0.05, 6, 28), mat)
+  const marker = group(scene)
+  for (let k = 0; k < 4; k++) {
+    const pivot = group(marker)
+    pivot.rotation.z = Math.PI / 4 + (k * Math.PI) / 2
+    box(pivot, flat(0xfff6cf), 0.045, 0.19, 0.045, 0, 0.33, 0)
+  }
+  marker.rotation.x = -Math.PI / 4
+  const sparks = Array.from({ length: 14 }, () => box(scene, mat, 0.073, 0.14, 0.073, 0, 0, 0))
+  const flash = halo(scene, 0xffffff, 1.7, 0),
+    flare = halo(scene, 0xff7925, 2.1, 0)
   scene.add(splash)
   let shot: Shot | undefined,
     start = 0
   function draw(tick: number) {
-    const age = (tick - start) / 13
-    const alive = !!shot && age >= 0 && age < 1
-    line.visible = flash.visible = alive && age < 0.54
+    const t = tick - start,
+      age = t / 17,
+      alive = !!shot && age >= 0 && age < 1
+    line.visible = alive && t < 5
+    flash.visible = alive && t < 3
+    flare.visible = alive && !!shot?.damage && t < 5
+    marker.visible = alive && !!shot?.damage && !!shot.personal && t < 7
     splash.visible = alive && shot?.hit === 'shield'
-    for (const spark of sparks)
-      spark.visible =
-        alive &&
-        (shot?.hit === 'wall' ||
-          shot?.hit === 'core' ||
-          shot?.hit === 'armor' ||
-          shot?.hit === 'weak')
-    if (!shot || !alive) return
-    const { origin: p, distance: d } = shot
+    const count =
+      alive && shot?.hit !== 'miss' && shot?.hit !== 'shield'
+        ? settings.reduced
+          ? 1
+          : [3, 8, 14][settings.quality]
+        : 0
+    sparks.forEach((p, i) => (p.visible = i < count))
+    if (!alive || !shot) return
+    const { origin: p, point: q, normal: n } = shot
     mat.opacity = 1 - age
-    const x = p.x + p.dx * d,
-      z = p.z + p.dz * d
-    splash.position.set(x, 1.4, z)
-    splash.scale.setScalar(0.25 + age * 0.98)
-    splash.rotation.x = -0.76
-    sparks.forEach((spark, i) => {
-      const angle = i * 2.4
+    tracer.opacity = 1 - 0.12 * t
+    flash.material.opacity = settings.reduced ? 0.28 : 0.94
+    flare.material.opacity = settings.reduced ? 0.18 : 0.82
+    splash.scale.setScalar(0.15 + age * 0.92)
+    const wall = shot.hit === 'wall'
+    const dot = p.dx * n!.x + p.dz * n!.z
+    const rx = shot.hit === 'armor' ? p.dx - 2 * dot * n!.x : n!.x,
+      rz = shot.hit === 'armor' ? p.dz - 2 * dot * n!.z : n!.z
+    for (let i = 0; i < count; i++) {
+      const spark = sparks[i],
+        a = i * 2.4 + start,
+        drift = (1 - Math.exp(-2 * age)) * (wall ? 0.7 : 1.55)
+      const tangent = Math.sin(a) * drift,
+        normal = drift * (wall ? 0.08 : 0.56 + 0.35 * Math.cos(a))
       spark.position.set(
-        x + Math.cos(angle) * age * (shot?.hit === 'wall' ? 0.54 : 1.6),
-        1.4 + age * (i % 3) - age * age,
-        z + Math.sin(angle) * age * (shot?.hit === 'wall' ? 0.54 : 1.6),
+        q!.x + rx * normal - rz * tangent,
+        1.4 + age * ((i % 4) * 0.52) - age * age * (wall ? 0.75 : 2.25),
+        q!.z + rz * normal + rx * tangent,
       )
-      spark.rotation.z = angle + age * 4
-    })
+      spark.rotation.z = a + age * 5
+      spark.scale.set(1, shot.hit === 'armor' ? 2.5 : 1, 1)
+    }
   }
   return {
     draw,
+    get active() {
+      return line.visible
+    },
+    get particles() {
+      return sparks.reduce((n, s) => n + Number(s.visible), 0)
+    },
     reset() {
       shot = undefined
       draw(0)
@@ -236,28 +279,34 @@ function makeEffect(scene: T.Scene) {
     fire(s: Shot, t: number) {
       shot = s
       start = t
-      const { origin: p, distance: d } = s
+      const p = s.origin,
+        d = s.distance,
+        x = s.point!.x,
+        z = s.point!.z
+      tracer.color.setHex(s.personal ? 0xfff0cb : cyan)
       mat.color.setHex(
         s.hit === 'wall'
-          ? 0xffffff
-          : s.hit === 'shield' || s.hit === 'armor'
+          ? 0xdde4e9
+          : s.hit === 'shield'
             ? 0x51bdff
-            : s.hit === 'core' || s.hit === 'weak'
-              ? 0xff8536
-              : s.actor
-                ? cyan
-                : amber,
+            : s.hit === 'armor'
+              ? 0xffdf93
+              : s.damage
+                ? 0xff8432
+                : cyan,
       )
-      flash.material.color.copy(mat.color)
-      const from = Math.min(1.26, d * 0.7)
-      line.scale.z = d - from
+      flash.material.color.copy(tracer.color)
+      line.scale.z = d
       line.rotation.y = Math.atan2(p.dx, p.dz)
-      line.position.set(p.x + (p.dx * (d + from)) / 2, 1.4, p.z + (p.dz * (d + from)) / 2)
-      flash.position.set(p.x + p.dx * from, 1.4, p.z + p.dz * from)
+      line.position.set((p.x + x) / 2, 1.4, (p.z + z) / 2)
+      flash.position.set(p.x + p.dx * Math.min(1.34, d), 1.4, p.z + p.dz * Math.min(1.34, d))
+      splash.position.set(x, 1.4, z)
+      splash.rotation.x = -Math.PI / 4
+      flare.position.copy(splash.position)
+      marker.position.set(x - p.dx * 0.6, 1.53, z - p.dz * 0.6)
     },
   }
 }
-
 export class Arena {
   private scene = new T.Scene()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 160)
@@ -275,6 +324,18 @@ export class Arena {
   private effects = Array.from({ length: 12 }, () => makeEffect(this.scene))
   private practiceEffects = Array.from({ length: 12 }, () => makeEffect(this.scene))
   private cursor = 0
+  private practiceCursor = 0
+  private renderCamera = this.camera.clone()
+  private actorParticles = 0
+  diagnostics() {
+    const pool = [...this.effects, ...this.practiceEffects]
+    return {
+      particles: pool.reduce((n, e) => n + e.particles, this.actorParticles),
+      cap: limits[settings.quality],
+      tracers: pool.filter((e) => e.active).length,
+      zoom: this.renderCamera.zoom,
+    }
+  }
   private width = 0
   private height = 0
   private top = 0
@@ -337,17 +398,23 @@ export class Arena {
   }
   fire(s: Shot, tick: number, practice = false) {
     const effects = practice ? this.practiceEffects : this.effects
-    effects[this.cursor++ % effects.length].fire(s, tick)
+    effects[(practice ? this.practiceCursor++ : this.cursor++) % effects.length].fire(s, tick)
   }
   clearPractice() {
+    this.practiceCursor = 0
     this.practiceEffects.forEach((e) => e.reset())
   }
   reset() {
+    this.renderCamera.zoom = 1
+    this.cursor = 0
+    this.clearPractice()
+    this.actorParticles = 0
     this.effects.forEach((e) => e.reset())
   }
 
-  draw(renderer: T.WebGLRenderer, m: Mission, progress = 0) {
+  draw(renderer: T.WebGLRenderer, m: Mission, progress = 0, cinema = 0) {
     const tick = m.tick
+    this.actorParticles = 0
     if (m.walls.length && !m.strike && !m.relay) {
       this.walls ??= barricades(this.scene, m.walls)
       this.walls.draw(m)
@@ -355,7 +422,7 @@ export class Arena {
     if (this.walls) this.walls.root.visible = !!m.walls.length && !m.strike && !m.relay
     if (m.boss) {
       this.boss ??= chronosModel(this.scene)
-      this.boss.draw(m, progress)
+      this.actorParticles = this.boss.draw(m, cinema)
     }
     if (this.boss) this.boss.root.visible = !!m.boss
     this.twin.visible = !m.boss && !m.drone && !m.strike && !m.relay
@@ -379,7 +446,7 @@ export class Arena {
       this.pads.forEach((update, i) => update(m.pads[i], m.round > 1 && !m.pads[i], tick))
       this.core(m.unlocked, tick)
     }
-    this.units.forEach(({ body, torso, legs, shadow, trail, mat, particles, outline }, i) => {
+    this.units.forEach(({ body, torso, gun, legs, shadow, trail, mat, particles, outline }, i) => {
       const ghost = i ? m.relay?.blocks[m.timeline.rows[i]?.id] : undefined
       const p = m.actors[i] ?? ghost?.pose,
         tape = i ? m.recordings[i - 1] : m.recording
@@ -399,14 +466,21 @@ export class Arena {
         outline.scale.setScalar(1 + age)
       }
       particles.forEach((part, k) => {
-        part.visible = !!point && death !== undefined && age < 1
+        part.visible =
+          !!point && age < 1 && k < (settings.reduced ? 1 : [4, 7, 10][settings.quality])
+        if (part.visible) this.actorParticles++
+        part.scale.set(
+          ended !== undefined ? 0.22 : 1,
+          ended !== undefined ? 7 : 1,
+          ended !== undefined ? 0.22 : 1,
+        )
         if (!point || !part.visible) return
         part.position.set(
           point.x + Math.sin(k * 2.4) * age * 1.6,
-          1 + age * (k % 4) - 2 * age * age,
+          ended !== undefined ? 1 + age * 2 : Math.max(0.16, 1.3 + age * (k % 3) - 3.2 * age * age),
           point.z + Math.cos(k * 2.4) * age * 1.6,
         )
-        part.scale.setScalar(1 - age)
+        part.scale.multiplyScalar(1 - age)
       })
       mat.uniforms.strength.value = ghost
         ? 0.36
@@ -415,12 +489,36 @@ export class Arena {
           : 1.5
       body.visible = shadow.visible = !!p && death === undefined
       trail.forEach((dot, j) => {
-        const old = tape?.[tick - 3 - j * 2]
-        dot.visible = !ghost && !!old && !!p && Math.hypot(old.x - p.x, old.z - p.z) > 0.1
-        if (dot.visible) dot.position.set(old.x, 0.63, old.z)
+        const rewind = m.phase === 'rewind'
+        const index = rewind
+          ? Math.floor(((tick - 1) * m.rewindLeft) / 36) - j * 3
+          : tick - 2 - j * 2
+        const old = tape?.[index]
+        const dist = old && p ? Math.hypot(old.x - p.x, old.z - p.z) : 0
+        dot.visible =
+          (i > 0 || rewind) &&
+          !settings.reduced &&
+          !ghost &&
+          !!old &&
+          !!p &&
+          death === undefined &&
+          j < settings.quality + 3 &&
+          (dist > 0.02 || rewind) &&
+          !m.actors.slice(1, i).some((a) => Math.hypot(p.x - a.x, p.z - a.z) < 0.35)
+        if (dot.visible) {
+          dot.position.set(old.x, 0.45, old.z)
+          dot.material.opacity = rewind ? 0.22 : 0.16 * (1 - j / 6) * Math.min(1, dist * 3)
+          this.actorParticles++
+        }
       })
       if (!p) return
       if (i && Math.hypot(p.x - m.actors[0].x, p.z - m.actors[0].z) < 0.35) body.visible = false
+      const lastShot = m.timeline.rows[i]?.actions.shots.at(-1) ?? -100
+      gun.position.z =
+        -0.28 +
+        (!settings.reduced && m.phase === 'running'
+          ? Math.max(0, 1 - (tick - 1 - lastShot) / 5) * 0.14
+          : 0)
       const prev = tape[tick - 2]
       const walk = !ghost && prev && (prev.x !== p.x || prev.z !== p.z) ? Math.sin(tick * 0.37) : 0
       body.position.set(p.x, 0.128, p.z)
@@ -430,8 +528,20 @@ export class Arena {
       legs[1].rotation.x = -walk * 0.63
       torso.position.y = 1.02 + Math.abs(walk) * 0.05
     })
-    this.effects.forEach((e) => e.draw(m.practiceSlot ? -1 : tick))
-    this.practiceEffects.forEach((e) => e.draw(m.practiceSlot ? tick : -1))
-    renderer.render(this.scene, this.camera)
+    const effectTick =
+      m.phase === 'rewind' ||
+      m.phase === 'compare' ||
+      (m.phase === 'won' && (!m.boss || cinema > 0.08))
+        ? -1
+        : tick
+    this.effects.forEach((e) => e.draw(m.practiceSlot ? -1 : effectTick))
+    this.practiceEffects.forEach((e) => e.draw(m.practiceSlot ? effectTick : -1))
+    this.renderCamera.copy(this.camera)
+    const zoom =
+      settings.reduced || cinema >= 2.2 ? 0 : Math.min(1, Math.max(0, (cinema - 0.08) / 0.37))
+    this.renderCamera.zoom = 1 + 0.045 * zoom * zoom * (3 - 2 * zoom)
+    if (zoom > 0) this.renderCamera.position.z -= 0.3 * zoom * zoom * (3 - 2 * zoom)
+    this.renderCamera.updateProjectionMatrix()
+    renderer.render(this.scene, this.renderCamera)
   }
 }

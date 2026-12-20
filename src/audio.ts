@@ -2,6 +2,27 @@ import type { Signal } from './simulation'
 
 export class Sound {
   muted = false
+  volume = 0.7
+  private voices = new Set<OscillatorNode>()
+  private grouped = new Set<string>()
+  get active() {
+    return this.voices.size
+  }
+  frame() {
+    this.grouped.clear()
+  }
+  clear() {
+    for (const osc of this.voices) {
+      osc.disconnect()
+      osc.stop()
+    }
+    this.voices.clear()
+    this.frame()
+  }
+  setVolume(value: number) {
+    this.volume = value
+    if (this.master) this.master.gain.value = this.muted ? 0 : value * 0.5
+  }
   private ctx?: AudioContext
   private master?: GainNode
   start() {
@@ -11,33 +32,86 @@ export class Sound {
         this.master = this.ctx.createGain()
         this.master.connect(this.ctx.destination)
       }
-      this.master!.gain.value = this.muted ? 0 : 0.35
+      this.master!.gain.value = this.muted ? 0 : this.volume * 0.5
       void this.ctx.resume().catch(() => {})
     } catch {
       /* Web Audio is optional. */
     }
   }
   toggle() {
+    this.clear()
     this.muted = !this.muted
-    if (this.master) this.master.gain.value = this.muted ? 0 : 0.35
+    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume * 0.5
   }
-  private tone(a: number, b: number, duration: number, wave: OscillatorType = 'sine', delay = 0) {
+  private tone(
+    a: number,
+    b: number,
+    duration: number,
+    wave: OscillatorType = 'sine',
+    delay = 0,
+    level = 0.21,
+    pan = 0,
+  ) {
     if (!this.ctx || !this.master || this.muted || this.ctx.state !== 'running') return
+    if (this.voices.size >= 32) return
     const t = this.ctx.currentTime + delay,
       osc = this.ctx.createOscillator(),
       gain = this.ctx.createGain()
+    this.voices.add(osc)
+    let stereo: StereoPannerNode | undefined
+    if (pan && this.ctx.createStereoPanner) {
+      stereo = this.ctx.createStereoPanner()
+      stereo.pan.value = pan
+      gain.connect(stereo).connect(this.master)
+    } else gain.connect(this.master)
+    osc.onended = () => {
+      this.voices.delete(osc)
+      osc.disconnect()
+      gain.disconnect()
+      stereo?.disconnect()
+    }
     osc.type = wave
     osc.frequency.setValueAtTime(a, t)
     osc.frequency.exponentialRampToValueAtTime(b, t + duration)
     gain.gain.setValueAtTime(0.0001, t)
-    gain.gain.exponentialRampToValueAtTime(0.21, t + 0.004)
+    gain.gain.exponentialRampToValueAtTime(level, t + 0.004)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration)
-    osc.connect(gain).connect(this.master)
+    osc.connect(gain)
     osc.start(t)
     osc.stop(t + duration)
   }
   play(event: Signal) {
+    try {
+      this.mix(event)
+    } catch {
+      /* Optional sound never owns combat state. */
+    }
+  }
+  private mix(event: Signal) {
     switch (event.type) {
+      case 'break':
+        this.tone(1850, 340, 0.22, 'triangle', 0, 0.26, event.part === 0 ? -0.68 : 0.68)
+        break
+      case 'detonate':
+        this.tone(118, 28, 0.64, 'sine', 0, 0.36)
+        this.tone(185, 36, 0.26, 'triangle')
+        break
+      case 'finish':
+        this.tone(1300, 340, 0.16, 'triangle')
+        break
+      case 'tracking':
+        this.tone(420, 480, 0.1, 'sine', 0, 0.07)
+        break
+      case 'recover':
+        this.tone(190, 460, 0.45, 'triangle', 0, 0.09)
+        break
+      case 'rearmed':
+        this.tone(200, 920, 0.32, 'triangle')
+        break
+      case 'pad':
+      case 'ui':
+        this.tone(610, 810, 0.075, 'sine', 0, 0.085)
+        break
       case 'alarm':
         if (event.phase === 2) this.tone(860, 1400, 0.32, 'triangle')
         else this.tone(event.wave ? 450 : 320, 650, 0.29)
@@ -71,14 +145,34 @@ export class Sound {
       case 'impact':
         this.tone(165, 38, 0.29, 'square')
         break
-      case 'shot':
-        if (event.shot.hit === 'wall') this.tone(145, 32, 0.19, 'triangle', 0.02)
-        this.tone(280, 32, 0.115, 'sawtooth')
-        if (event.shot.hit === 'shield' || event.shot.hit === 'armor')
-          this.tone(1340, 535, 0.2, 'sine', 0.018)
-        if (event.shot.hit === 'core' || event.shot.hit === 'weak')
-          this.tone(105, 45, 0.18, 'square', 0.015)
+      case 'shot': {
+        const s = event.shot
+        const pan = Math.max(-0.68, Math.min(0.68, s.origin.x / 12))
+        const key = s.personal ? 'player' : pan < -0.2 ? 'left' : pan > 0.2 ? 'right' : 'center'
+        if (!this.grouped.has(key)) {
+          this.grouped.add(key)
+          this.tone(
+            s.personal ? 280 : 355,
+            32,
+            0.095,
+            'sawtooth',
+            0,
+            s.personal ? 0.125 : 0.041,
+            pan,
+          )
+        }
+        const response = s.pitch === undefined ? s.hit : 'note' + s.pitch
+        if (this.grouped.has(response)) return
+        this.grouped.add(response)
+        if (s.pitch !== undefined) {
+          const f = [523, 659, 784][s.pitch]
+          this.tone(f, f, 0.16, 'sine', 0, 0.14, pan)
+        } else if (s.hit === 'wall') this.tone(145, 32, 0.14, 'triangle', 0, 0.1, pan)
+        else if (s.hit === 'shield') this.tone(1340, 535, 0.19, 'sine', 0, 0.095, pan)
+        else if (s.hit === 'armor') this.tone(2070, 1150, 0.09, 'triangle', 0, 0.12, pan)
+        else if (s.damage) this.tone(125, 48, 0.16, 'square', 0, 0.09, pan)
         break
+      }
       case 'count':
         this.tone(880, 860, 0.2)
         break
@@ -89,7 +183,8 @@ export class Sound {
         this.tone(512, 160, 0.22)
         break
       case 'rewind':
-        this.tone(1460, 66, 0.59, 'triangle')
+        this.clear()
+        this.tone(1460, 66, 0.59, 'triangle', 0, 0.12)
         this.tone(270, 990, 0.47)
         break
       case 'won':

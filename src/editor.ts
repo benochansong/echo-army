@@ -1,6 +1,7 @@
 import { forecastRow } from './bossUI'
 import { chart, mapView, seconds } from './chart'
-import type { Mission, Signal } from './simulation'
+import type { Fact } from './feedback'
+import type { Mission } from './simulation'
 import { compare, invalid } from './rewrite'
 import type { Text } from './text'
 import { clampTick } from './timeline'
@@ -16,7 +17,7 @@ export class Editor {
 
   constructor(
     private main: Mission,
-    private emit: (s: Signal) => void,
+    private emit: (s: Fact) => void,
   ) {}
 
   get comparing() {

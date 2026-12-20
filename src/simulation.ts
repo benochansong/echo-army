@@ -1,3 +1,4 @@
+import { Journal, type Fact } from './feedback'
 import { Chronos, chrono } from './chronos'
 import { Relay, partitions, bodyRadius } from './relay'
 import { directions, warning, Strike, shutters, traceSync, type Hit } from './sync'
@@ -111,7 +112,7 @@ export class Mission {
       slot <= this.tapes.length
     )
   }
-  practice(slot: number, now: number, emit?: (signal: Signal) => void) {
+  practice(slot: number, now: number, emit?: (signal: Fact) => void) {
     if (!this.canEdit(slot)) return null
     const session = new Mission(emit)
     session.slot = slot
@@ -158,7 +159,32 @@ export class Mission {
   private previousTime = 0
   private fraction = 0
 
-  constructor(private readonly emit: (signal: Signal) => void = () => {}) {}
+  private journal = new Journal()
+  constructor(private readonly deliver: (signal: Fact) => void = () => {}) {}
+  get mode(): Mode {
+    return this.boss
+      ? 'chronos'
+      : this.relay
+        ? 'relay'
+        : this.strike
+          ? 'sync'
+          : this.walls.length
+            ? 'dead'
+            : this.cross
+  }
+  private emit = (s: Signal) => {
+    const after = ['won', 'rewind', 'lost', 'complete', 'count'].includes(s.type)
+    this.deliver(
+      this.journal.stamp(
+        s,
+        this.mode,
+        this.round,
+        after ? this.tick - 1 : this.tick,
+        this.slot,
+        this.walls,
+      ),
+    )
+  }
 
   // A win stops at the instant of the shot. Timeouts reach the 15 s boundary.
   get elapsedTicks() {
@@ -292,7 +318,16 @@ export class Mission {
       })
       this.emit({
         type: 'shot',
-        shot: { actor: i, origin: p, distance: wall?.distance ?? distance ?? 36, hit },
+        shot: {
+          actor: id,
+          personal: !i,
+          damage,
+          wallId: wall?.id,
+          center: { x: 0, z: 0 },
+          origin: p,
+          distance: wall?.distance ?? distance ?? 36,
+          hit,
+        },
       })
     })
     d.finish(this.tick, this.hp, actors, this.emit)
@@ -316,12 +351,16 @@ export class Mission {
       const row = this.timeline.rows[i]
       const actor = i ? row.id : this.slot
       const { dir, result, wall, distance } = traceSync(p, tick)
-      if (dir && result === 'syncHit') hits.push({ dir, tick, actor })
+      if (dir && result === 'syncHit') hits.push({ dir, tick, actor, distance })
       row.actual.push({ actor, tick, direction: dir, round: this.round, result, wall, damage: 0 })
       this.emit({
         type: 'shot',
         shot: {
-          actor: i,
+          actor,
+          personal: !i,
+          wallId: wall?.id,
+          center: { x: 0, z: 0 },
+          pitch: dir && result === 'syncHit' ? directions.indexOf(dir) : undefined,
           origin: p,
           distance,
           hit: wall ? 'wall' : result === 'miss' ? 'miss' : 'core',
@@ -340,7 +379,9 @@ export class Mission {
   step(input: Input) {
     if (this.paused || this.phase !== 'running') return
 
+    const repairing = this.boss?.rebuilding
     this.boss?.begin(this.tick)
+    if (repairing && !this.boss?.rebuilding) this.emit({ type: 'rearmed' })
     if (this.strike)
       directions.forEach((dir, index) => {
         if (warning(dir, this.tick) === HZ) this.emit({ type: 'cue', index })
@@ -399,7 +440,11 @@ export class Mission {
     else if (this.drone) this.crossCombat(this.drone)
     else {
       const wasOpen = this.unlocked
+      const previous = this.pads
       this.pads = PADS.map((_, i) => this.actors.some((pose) => onPad(pose, i)))
+      this.pads.forEach((v, index) => {
+        if (v && !previous[index]) this.emit({ type: 'pad', index })
+      })
       if (this.firstPad === null) {
         const held = this.pads.indexOf(true)
         if (held >= 0) this.firstPad = held
@@ -426,9 +471,23 @@ export class Mission {
             damage: amount,
           })
         }
-        this.emit({ type: 'shot', shot: { actor, origin, distance: distance ?? 36, hit } })
+        this.emit({
+          type: 'shot',
+          shot: {
+            actor,
+            personal: !actor,
+            damage: amount,
+            center: CORE,
+            origin,
+            distance: distance ?? 36,
+            hit,
+          },
+        })
       })
     }
+    this.vitality?.ended.forEach((at, index) => {
+      if (at === this.tick) this.emit({ type: 'ended', index })
+    })
     this.tick++
     if ((!this.slot && this.hp === 0) || ((this.strike?.winner || this.relay?.won) && !this.slot)) {
       this.backup = undefined

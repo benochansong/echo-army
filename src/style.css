@@ -943,3 +943,61 @@ article .controls {
     left: 24vw;
   }
 }
+#options,
+#cinematic {
+  position: absolute;
+  right: 3vw;
+  bottom: 6vh;
+  z-index: 4;
+}
+#cinematic {
+  display: flex;
+  gap: 12px;
+  bottom: calc(28vh + 15px);
+}
+#cinematic button,
+#options {
+  background: #0c2134e6;
+}
+#prefs {
+  margin: auto;
+  width: min(440px, 88vw);
+  padding: 28px;
+  border: 1px solid #295671;
+  border-top: 3px solid var(--aqua);
+  color: white;
+  background: #091729;
+}
+#prefs::backdrop {
+  background: #020915c9;
+}
+#prefs label {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0;
+}
+#prefs input,
+#prefs select {
+  accent-color: var(--aqua);
+  min-height: 22px;
+}
+#prefs input[type='checkbox'] {
+  width: 21px;
+}
+#prefs select {
+  background: #142e41;
+  color: white;
+  border: 1px solid #48657b;
+  padding: 7px;
+}
+#prefs button {
+  width: 100%;
+  margin-top: 20px;
+}
+@media (max-width: 1100px) {
+  #options {
+    bottom: 14vh;
+  }
+}

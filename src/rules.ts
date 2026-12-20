@@ -16,6 +16,14 @@ export type Pose = Readonly<Point & { dx: number; dz: number; fired: boolean }>
 export type Input = { x: number; z: number; aim: Point | null; fire: boolean }
 export type Phase = 'preparing' | 'compare' | 'ready' | 'running' | 'rewind' | 'won' | 'lost'
 export type Shot = {
+  damage?: number
+  part?: number
+  center?: Point
+  normal?: Point
+  point?: Point
+  wallId?: string
+  pitch?: number
+  personal?: boolean
   actor: number
   origin: Pose
   distance: number
@@ -23,6 +31,9 @@ export type Shot = {
 }
 export type Mode = boolean | 'dead' | 'sync' | 'relay' | 'chronos'
 export type Signal =
+  | { type: 'break'; part: number; actor: number }
+  | { type: 'pad' | 'ended'; index: number }
+  | { type: 'tracking' | 'recover' | 'rearmed' | 'detonate' | 'finish' | 'ui' }
   | { type: 'alarm'; phase: number; wave: boolean }
   | { type: 'slam' }
   | { type: 'gate' | 'power' | 'outage' }

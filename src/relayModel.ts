@@ -1,3 +1,4 @@
+import { settings } from './feedback'
 import * as T from 'three'
 import { box, group, cylinder } from './model'
 import { flat, steel } from './floor'
@@ -5,7 +6,6 @@ import { fixed, gates, stations, stationRadius, chargeTime, type Relay } from '.
 
 export function relayModel(scene: T.Scene) {
   const root = group(scene)
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const dark = steel(0x132439),
     trim = steel(0x5f7386),
     cyan = 0x43ffe4,
@@ -85,7 +85,7 @@ export function relayModel(scene: T.Scene) {
       meter.color.setHex(n === chargeTime ? cyan : gold)
       gauge.geometry.setDrawRange(0, n * 6)
       active.visible = focus || r.won
-      active.scale.setScalar(reduced.matches ? 1 : 1 + 0.05 * Math.sin(tick * 0.12))
+      active.scale.setScalar(settings.reduced ? 1 : 1 + 0.05 * Math.sin(tick * 0.12))
     }
   })
   return {

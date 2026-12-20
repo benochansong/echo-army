@@ -1,3 +1,4 @@
+import { settings, Feed, Finale, type Fact } from './feedback'
 import { bossResults, bossMeters, bossHint } from './bossUI'
 import { chrono, onBattery } from './chronos'
 import { stations, gates, chargeTime } from './relay'
@@ -17,7 +18,7 @@ import { clampTick } from './timeline'
 import { Arena } from './arena'
 import { Intro } from './intro'
 import { Sound } from './audio'
-import { Mission, HZ, DURATION, PADS, CORE, type Input, type Signal } from './simulation'
+import { Mission, HZ, DURATION, PADS, CORE, type Input } from './simulation'
 import { copy, type Lang } from './text'
 import { controls, el, icon, layout, put, setText } from './ui'
 
@@ -38,6 +39,100 @@ const editor = new Editor(mission, practiceSignal)
 const world = () => editor.session ?? mission
 let selectedMode: Mode = false
 let destroyedAt = -Infinity
+const feed = new Feed(),
+  practiceFeed = new Feed(),
+  finale = new Finale()
+const osMotion = matchMedia('(prefers-reduced-motion: reduce)')
+settings.reduced = osMotion.matches
+let overrideMotion = false
+osMotion.onchange = () => {
+  if (!overrideMotion) settings.reduced = osMotion.matches
+}
+const prefs = el<HTMLDialogElement>('prefs')
+function options() {
+  audio.start()
+  prefs.innerHTML =
+    '<strong>' +
+    t.options +
+    '</strong><label>' +
+    t.quality +
+    '<select id="quality">' +
+    [t.lowFx, t.normalFx, t.highFx]
+      .map(
+        (v, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (settings.quality === i ? 'selected' : '') +
+          '>' +
+          v +
+          '</option>',
+      )
+      .join('') +
+    '</select></label>' +
+    '<label>' +
+    t.shakeFx +
+    '<input id="shake" type="checkbox" ' +
+    (settings.shake ? 'checked' : '') +
+    '></label>' +
+    '<label>' +
+    t.reduceFx +
+    '<input id="reduced" type="checkbox" ' +
+    (settings.reduced ? 'checked' : '') +
+    '></label>' +
+    '<label>' +
+    t.volumeFx +
+    '<input id="volume" type="range" min="0" max="100" value="' +
+    Math.round(audio.volume * 100) +
+    '"></label><button class="primary">' +
+    t.doneFx +
+    '</button>'
+  prefs.showModal()
+  el('quality').onchange = () => {
+    settings.quality = Number(el<HTMLSelectElement>('quality').value)
+  }
+  el('shake').onchange = () => {
+    settings.shake = el<HTMLInputElement>('shake').checked
+  }
+  el('reduced').onchange = () => {
+    overrideMotion = true
+    settings.reduced = el<HTMLInputElement>('reduced').checked
+  }
+  el('volume').oninput = () => audio.setVolume(Number(el<HTMLInputElement>('volume').value) / 100)
+  prefs.querySelector('button')!.onclick = () => prefs.close()
+}
+prefs.onclose = () => refresh()
+el('options').onclick = options
+function endFinal() {
+  if (!finale.finish()) return
+  clearInput()
+  audio.clear()
+  arena.reset()
+  refresh()
+}
+function pauseFinal(value: boolean) {
+  finale.pause(value, performance.now())
+  clearInput()
+  audio.clear()
+  refresh()
+}
+el('skip').onclick = endFinal
+el('continueFx').onclick = () => pauseFinal(false)
+Object.defineProperty(window, 'echoDiagnostics', {
+  value: () => ({
+    ...arena.diagnostics(),
+    voices: audio.active,
+    volume: audio.volume,
+    settings: { ...settings },
+    geometry: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    calls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    elapsed: finale.elapsed,
+    tick: world().tick,
+    shots: world().timeline.rows.map((r) => r.actual.length),
+  }),
+})
 function select(mode: Mode) {
   selectedMode = mode
   translate()
@@ -74,33 +169,49 @@ function sample(): Input {
   clicked = false
   return result
 }
-function signal(event: Signal) {
-  if (event.type === 'shot') arena.fire(event.shot, mission.tick + 1)
+function signal(event: Fact) {
+  if (!feed.accept(event)) return
+  if (event.type === 'won' && mission.boss) {
+    clearInput()
+    audio.clear()
+    finale.start(performance.now())
+    audio.play({ type: 'finish' })
+    return
+  }
+  if (event.type === 'shot') arena.fire(event.shot, event.tick + 1)
   if (event.type === 'won' && (mission.boss || mission.cross || mission.strike || mission.relay))
     destroyedAt = performance.now()
   if (event.type === 'round') {
     destroyedAt = -Infinity
+    finale.finish()
+    audio.clear()
     arena.reset()
     inspector.opened = false
     inspector.row = inspector.cursor = 0
   }
   if (['rewind', 'round', 'won', 'lost'].includes(event.type)) clearInput()
   if (event.type === 'won' && mission.strike) return
+  if (event.type === 'chord' || event.type === 'won') audio.clear()
   if (event.type !== 'impact' || event.event.targetId === 0) audio.play(event)
 }
 
-function practiceSignal(event: Signal) {
-  if (event.type === 'shot') arena.fire(event.shot, world().tick + 1, true)
+function practiceSignal(event: Fact) {
+  if (!practiceFeed.accept(event)) return
+  if (event.type === 'round' || event.type === 'complete') audio.clear()
+  if (event.type === 'shot') arena.fire(event.shot, event.tick + 1, true)
   if (event.type === 'round') arena.clearPractice()
   if (event.type === 'record') held = clicked = false
   if (event.type === 'complete') {
     clearInput()
     editor.finish()
   }
-  audio.play(event)
+  if (event.type === 'shot' && event.shot.personal) audio.play(event)
 }
 function translate() {
   t = copy[lang]
+  setText(el('options'), '⚙  ' + t.options)
+  setText(el('skip'), t.skip + '  ↵')
+  setText(el('continueFx'), t.resumeEnd)
   document.documentElement.lang = lang
   const missions = [
     { id: 'twin', mode: false, title: t.mission, name: 'TWIN LOCK', goal: t.goal },
@@ -139,6 +250,7 @@ function start() {
   folded = false
   audio.start()
   mission.start(performance.now(), selectedMode)
+  audio.play({ type: 'ui' })
   refresh()
 }
 function advance() {
@@ -146,7 +258,9 @@ function advance() {
 }
 function pause() {
   advance()
+  if (finale.running) return pauseFinal(true)
   world().pause()
+  audio.clear()
   clearInput()
   refresh()
 }
@@ -172,7 +286,10 @@ function showMenu(m: Mission) {
     <div>${t.elapsed}<b>${(m.elapsedTicks / HZ).toFixed(2)} s</b></div>
     <div>${t.you} · ${t.damage}<b>${m.damage.player}</b></div>
     <div>${t.echoes} · ${t.damage}<b>${m.damage.echoes}</b></div></div>${results(m, t)}`
-            : controls(t, selectedMode === 'relay')
+            : controls(t, selectedMode === 'relay') +
+              '<button class="undo" data-act="effects">⚙ ' +
+              t.options +
+              '</button>'
   put(
     menu,
     `<article><div class="kicker"><i class="stripes"></i>${m.boss ? t.fifth + ' / CHRONOS' : m.relay ? t.fourth + ' / RELAY' : m.strike ? t.advanced + ' / SYNC STRIKE' : m.walls.length ? t.third + ' / DEAD ANGLE' : m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
@@ -236,7 +353,9 @@ function hud(m: Mission) {
   game.classList.toggle('touched', !!recent)
   if (recent) {
     const p = m.recording[recent.tick]
-    game.style.setProperty('--bearing', Math.atan2(-p.x, p.z) + 'rad')
+    const source = m.boss?.attacks.find((a) => a.attackId === recent.attackId)
+    const from = source ? chrono.parts[source.i] : { x: 0, z: 0 }
+    game.style.setProperty('--bearing', Math.atan2(from.x - p.x, p.z - from.z) + 'rad')
   }
   const cover = coverMessage(m)
   game.classList.toggle('chronos', !!m.boss)
@@ -395,8 +514,11 @@ function refresh() {
   home.hidden = !ready
   game.hidden = ready
   const progress = Math.min(1, (performance.now() - destroyedAt) / (m.relay || m.boss ? 1050 : 470))
-  menu.hidden = ready || m.active || progress < 1
-  el('pause').hidden = !m.active
+  el('options').hidden = !ready
+  el('cinematic').hidden = !finale.running
+  el('continueFx').hidden = !finale.paused
+  menu.hidden = finale.running || ready || m.active || progress < 1
+  el('pause').hidden = !m.active && (!finale.running || finale.paused)
   canvas.classList.toggle('live', m.active)
   document.body.classList.toggle('playing', !ready)
   if (!menu.hidden) showMenu(m)
@@ -439,7 +561,12 @@ function refresh() {
     })
     arena.resize(75, el('strip').offsetHeight + 2)
     hud(m)
-    arena.draw(renderer, m, Number.isFinite(destroyedAt) ? progress : 0)
+    arena.draw(
+      renderer,
+      m,
+      Number.isFinite(destroyedAt) ? progress : 0,
+      m.boss && m.phase === 'won' && !finale.running ? 2.2 : finale.elapsed,
+    )
   }
   lastTick = m.tick
   lastRound = m.round
@@ -460,7 +587,7 @@ el('audio').onclick = () => {
   audio.toggle()
   translate()
 }
-el('pause').onclick = pause
+el('pause').onclick = () => (finale.running ? pauseFinal(true) : pause)
 menu.onclick = (e) => {
   const act = (e.target as Element).closest('button')?.dataset.act
   const row = (e.target as Element).closest('button')?.dataset.row
@@ -468,6 +595,8 @@ menu.onclick = (e) => {
     inspector.row = Number(row)
     refresh()
   }
+  if (act === 'effects') options()
+  if (act === 'cancel' || act === 'edit' || act === 'again' || act === 'confirm') audio.clear()
   if (act === 'next') {
     select(
       mission.relay
@@ -550,6 +679,14 @@ menu.onpointermove = (e) => {
     seek(pick(canvas, e.clientX, e.clientY).tick)
 }
 window.addEventListener('keydown', (e) => {
+  if (prefs.open) return
+  if (finale.running) {
+    if (!e.repeat && e.code === 'Enter') {
+      e.preventDefault()
+      endFinal()
+    } else if (!e.repeat && e.code === 'Escape') pauseFinal(!finale.paused)
+    return
+  }
   if (editor.confirm) {
     if (e.code === 'Escape') {
       editor.confirm = null
@@ -608,15 +745,27 @@ window.addEventListener('pointerup', (e) => {
 })
 window.addEventListener('pointercancel', clearInput)
 window.addEventListener('blur', () => {
-  if (world().active) pause()
+  if (finale.running) pauseFinal(true)
+  else if (world().active) pause()
 })
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && world().active) pause()
+  if (document.hidden && finale.running) pauseFinal(true)
+  else if (document.hidden && world().active) pause()
 })
 window.addEventListener('resize', resize)
 function frame(now: number) {
   const m = world()
+  audio.frame()
   m.advance(now, sample)
+  if (finale.running) {
+    if (finale.paused) return
+    const result = finale.advance(now, settings.reduced)
+    if (result === 'finish') {
+      endFinal()
+      return
+    }
+    if (result === 'pulse') audio.play({ type: 'detonate' })
+  }
   if (
     (m.phase === 'won' && menu.hidden) ||
     (m.phase === 'rewind' && !m.paused) ||
@@ -625,8 +774,11 @@ function frame(now: number) {
     m.prepLeft !== lastPrep
   )
     refresh()
-  requestAnimationFrame(frame)
+}
+function loop(now: number) {
+  frame(now)
+  requestAnimationFrame(loop)
 }
 translate()
 resize()
-requestAnimationFrame(frame)
+requestAnimationFrame(loop)

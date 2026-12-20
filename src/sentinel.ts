@@ -144,6 +144,9 @@ export class Sentinel extends Vitality {
   }
   finish(t: number, hp: number, actors: Candidate[], emit: (s: Signal) => void) {
     if (!hp) this.state = 'DESTROYED'
+    if (this.state === 'TRACK' && this.history.at(-1)?.state !== 'TRACK') emit({ type: 'tracking' })
+    if (this.state === 'RECOVER' && this.history.at(-1)?.state !== 'RECOVER')
+      emit({ type: 'recover' })
     if (this.state === 'LOCK' && t === this.fireAt - 6) emit({ type: 'warning' })
     if (this.state === 'FIRE') {
       this.lastFire = t

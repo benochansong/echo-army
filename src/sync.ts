@@ -59,7 +59,7 @@ export function traceSync(p: Pose, tick: number) {
             : 'syncHit'
   return { dir, result, wall: wall ?? undefined, distance: wall?.distance ?? distance ?? 36 }
 }
-export type Hit = { dir: Direction; tick: number; actor: number }
+export type Hit = { distance?: number; dir: Direction; tick: number; actor: number }
 type Combo = { hits: Hit[]; spread: number; tick: number; chance: number }
 function better(a: Combo, b: Combo) {
   if (a.spread !== b.spread) return a.spread < b.spread

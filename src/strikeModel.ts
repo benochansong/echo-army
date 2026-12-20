@@ -1,16 +1,15 @@
+import { settings } from './feedback'
 import * as T from 'three'
 import { box, group, cylinder } from './model'
 import { flat, steel } from './floor'
 import { circles, directions, isOpen, warning } from './sync'
-import { intersect } from './sentinel'
-import { CORE_RADIUS, type Mission } from './simulation'
-import { origin } from './walls'
+
+import { type Mission } from './simulation'
 
 export function strikeModel(scene: T.Scene) {
   const root = group(scene)
   const metal = steel(0x445c75),
     dark = steel(0x11233a)
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   cylinder(root, dark, 1.52, 0.32, 0, 0.16, 0, 12)
   const jewel = new T.Mesh(
     new T.OctahedronGeometry(1.08),
@@ -87,12 +86,12 @@ export function strikeModel(scene: T.Scene) {
       timer.scale.x = left ? left / 60 : 1
       panel.scale.y = open ? 0.01 : 1
       fill.visible = m.strike!.recent.some((h) => h.dir === dir)
-      segment.position.z = progress * (reduced.matches ? 0.25 : 1.2)
+      segment.position.z = progress * (settings.reduced ? 0.25 : 1.2)
       const hit = m.strike!.winner?.hits[i]
       beam.visible = !!hit && m.phase === 'won'
       if (hit && beam.visible) {
         const p = m.timeline.rows.find((r) => r.id === hit.actor)!.poses[hit.tick]
-        const d = intersect(p, origin, CORE_RADIUS)!
+        const d = hit.distance!
         beam.scale.z = d
         beam.rotation.y = Math.atan2(p.dx, p.dz)
         beam.position.set(p.x + (p.dx * d) / 2, 1.4, p.z + (p.dz * d) / 2)
@@ -103,7 +102,7 @@ export function strikeModel(scene: T.Scene) {
   return {
     root,
     draw(m: Mission, progress: number) {
-      jewel.rotation.y = reduced.matches ? 0 : m.displayTick * 0.02
+      jewel.rotation.y = settings.reduced ? 0 : m.displayTick * 0.02
       jewel.material.emissive.setHex(progress ? 0x11bba8 : 0xbd123b)
       lanes.forEach((draw) => draw(m, progress))
     },
