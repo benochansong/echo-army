@@ -38,6 +38,14 @@ export class Sound {
   }
   play(event: Signal) {
     switch (event.type) {
+      case 'cue': {
+        const f = [523, 659, 784][event.index]
+        this.tone(f, f, 0.17)
+        break
+      }
+      case 'chord':
+        for (const f of [523, 659, 784]) this.tone(f, f, 0.7, 'triangle')
+        break
       case 'warning':
         this.tone(1610, 1880, 0.12)
         break

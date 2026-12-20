@@ -290,3 +290,14 @@ article .buttons button {
     white-space: normal;
   }
 }
+.strikeTable tr.echoRow td:first-child {
+  color: var(--aqua);
+}
+.strikeTable tr.playerRow td:first-child {
+  color: var(--gold);
+}
+#guide p {
+  background: #06101cde;
+  padding: 4px 8px;
+  border-left: 2px solid var(--aqua);
+}

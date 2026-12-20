@@ -1,3 +1,4 @@
+import { strikeModel } from './strikeModel'
 import { barricades } from './barricades'
 import { droneModel } from './droneModel'
 import * as T from 'three'
@@ -263,6 +264,7 @@ export class Arena {
   private pads?: ReturnType<typeof makePad>[]
   private core?: ReturnType<typeof makeCore>
   private walls?: ReturnType<typeof barricades>
+  private sync?: ReturnType<typeof strikeModel>
   private drone?: ReturnType<typeof droneModel>
   private units = Array.from({ length: 6 }, (_, i) => actor(this.scene, i))
   private effects = Array.from({ length: 12 }, () => makeEffect(this.scene))
@@ -332,17 +334,22 @@ export class Arena {
 
   draw(renderer: T.WebGLRenderer, m: Mission, progress = 0) {
     const tick = m.tick
-    if (m.walls.length) {
+    if (m.walls.length && !m.strike) {
       this.walls ??= barricades(this.scene, m.walls)
       this.walls.draw(m)
     }
-    if (this.walls) this.walls.root.visible = !!m.walls.length
-    this.twin.visible = !m.drone
+    if (this.walls) this.walls.root.visible = !!m.walls.length && !m.strike
+    this.twin.visible = !m.drone && !m.strike
+    if (m.strike) {
+      this.sync ??= strikeModel(this.scene)
+      this.sync.draw(m, progress)
+    }
+    if (this.sync) this.sync.root.visible = !!m.strike
     if (this.drone) this.drone.root.visible = !!m.drone
     if (m.drone) {
       this.drone ??= droneModel(this.scene)
       this.drone.draw(m.drone, tick, progress)
-    } else {
+    } else if (!m.strike) {
       this.pads ??= PADS.map((_, i) => makePad(this.twin, i))
       this.core ??= makeCore(this.twin)
       this.pads.forEach((update, i) => update(m.pads[i], m.round > 1 && !m.pads[i], tick))

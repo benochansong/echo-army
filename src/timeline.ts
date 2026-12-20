@@ -6,7 +6,20 @@ export type Outcome = {
   tick: number
   actor: number
   wall?: import('./walls').ContactPoint
-  result: 'wall' | 'armor' | 'weak' | 'miss' | 'shield' | 'hit' | 'kill' | 'spent'
+  direction?: import('./sync').Direction
+  result:
+    | 'outside'
+    | 'readyHit'
+    | 'syncHit'
+    | 'contribution'
+    | 'wall'
+    | 'armor'
+    | 'weak'
+    | 'miss'
+    | 'shield'
+    | 'hit'
+    | 'kill'
+    | 'spent'
   damage: number
 }
 export type Summary = { moving: Span[]; pads: Span[][]; shots: number[]; bursts: number[] }

@@ -1,3 +1,5 @@
+import { directions, warning, Strike, shutters, traceSync, type Hit } from './sync'
+import type { Mode } from './rules'
 import { barriers, slide, type Wall } from './walls'
 export * from './rules'
 import {
@@ -31,7 +33,7 @@ function move(
   cross: boolean,
   walls: readonly Wall[],
 ): Pose {
-  const center = cross ? { x: 0, z: 0 } : CORE
+  const center = cross || walls === shutters ? { x: 0, z: 0 } : CORE
   const radius = cross ? config.soldier : 0.35
   const stride = 5 / HZ / (Math.hypot(input.x, input.z) || 1)
   const edge = ARENA_HALF - radius
@@ -60,6 +62,10 @@ function move(
 export class Mission {
   endReason?: 'DEATH' | 'TIMEOUT' | 'VICTORY'
   walls: readonly Wall[] = []
+  strike?: Strike
+  get displayTick() {
+    return Math.max(0, this.tick - 1)
+  }
   cross = false
   drone?: Sentinel
   phase: Phase = 'ready'
@@ -99,6 +105,7 @@ export class Mission {
     if (!this.canEdit(slot)) return null
     const session = new Mission(emit)
     session.slot = slot
+    if (this.strike) session.strike = new Strike()
     session.cross = this.cross
     session.walls = this.walls
     session.tapes = this.tapes.filter((_, i) => i !== slot - 1)
@@ -161,9 +168,10 @@ export class Mission {
     return this.current
   }
 
-  start(now = 0, mode: boolean | 'dead' = this.walls.length ? 'dead' : this.cross) {
-    this.cross = !!mode
-    this.walls = mode === 'dead' ? barriers : []
+  start(now = 0, mode: Mode = this.strike ? 'sync' : this.walls.length ? 'dead' : this.cross) {
+    this.strike = mode === 'sync' ? new Strike() : undefined
+    this.cross = !!mode && mode !== 'sync'
+    this.walls = mode === 'dead' ? barriers : mode === 'sync' ? shutters : []
     this.slot = this.prepLeft = 0
     this.backup = undefined
     this.tapes = []
@@ -177,6 +185,7 @@ export class Mission {
     this.phase = 'running'
     this.round = this.tapes.length + (this.slot ? 2 : 1)
     this.tick = this.rewindLeft = this.nextShot = 0
+    if (this.strike) this.strike = new Strike()
     this.endReason = undefined
     this.drone = this.cross ? new Sentinel(this.round, !!this.slot, this.walls) : undefined
     this.hp = this.cross ? config.hp : 100
@@ -265,9 +274,43 @@ export class Mission {
       if (!d.health[id] || d.ended[id] !== undefined) delete d.threats[id]
     }
   }
+  private volley(strike: Strike) {
+    const tick = this.tick
+    this.timeline.record(tick, false)
+    const hits: Hit[] = []
+    this.actors.forEach((p, i) => {
+      if (!p.fired) return
+      const row = this.timeline.rows[i]
+      const actor = i ? row.id : this.slot
+      const { dir, result, wall, distance } = traceSync(p, tick)
+      if (dir && result === 'syncHit') hits.push({ dir, tick, actor })
+      row.actual.push({ actor, tick, direction: dir, round: this.round, result, wall, damage: 0 })
+      this.emit({
+        type: 'shot',
+        shot: {
+          actor: i,
+          origin: p,
+          distance,
+          hit: wall ? 'wall' : result === 'miss' ? 'miss' : 'core',
+        },
+      })
+    })
+    strike.collect(tick, hits)
+    if (strike.winner?.tick === tick) {
+      for (const h of strike.winner.hits) {
+        const row = this.timeline.rows.find((r) => (r.id || this.slot) === h.actor)!
+        row.actual.find((o) => o.tick === h.tick)!.result = 'contribution'
+      }
+      this.emit({ type: 'chord' })
+    }
+  }
   step(input: Input) {
     if (this.paused || this.phase !== 'running') return
 
+    if (this.strike)
+      directions.forEach((dir, index) => {
+        if (warning(dir, this.tick) === HZ) this.emit({ type: 'cue', index })
+      })
     const fired = input.fire && this.tick >= this.nextShot
     if (fired) this.nextShot = this.tick + 12
     const player = move(this.actors[0], input, fired, this.cross, this.walls)
@@ -281,7 +324,8 @@ export class Mission {
         this.actors[i + 1] = tape[this.tick]
     })
 
-    if (this.drone) this.crossCombat(this.drone)
+    if (this.strike) this.volley(this.strike)
+    else if (this.drone) this.crossCombat(this.drone)
     else {
       const wasOpen = this.unlocked
       this.pads = PADS.map((_, i) => this.actors.some((pose) => onPad(pose, i)))
@@ -315,7 +359,7 @@ export class Mission {
       })
     }
     this.tick++
-    if (this.hp === 0) {
+    if (this.hp === 0 || (this.strike?.winner && !this.slot)) {
       this.backup = undefined
       this.endReason = 'VICTORY'
       this.phase = 'won'

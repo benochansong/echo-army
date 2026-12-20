@@ -1,3 +1,4 @@
+import { windows, directions, direction, isOpen } from './sync'
 import { covered } from './walls'
 import type { Mission } from './simulation'
 import { chart, mapView, seconds } from './chart'
@@ -62,10 +63,12 @@ export function results(m: Mission, t: Text) {
       .join('')}</tbody></table>`
 }
 export class Inspector {
+  zoom = -1
   opened = false
   row = 0
   cursor = 0
   open(m: Mission) {
+    this.zoom = -1
     this.opened = true
     this.cursor = Math.max(0, m.tick - 1)
   }
@@ -76,7 +79,7 @@ export class Inspector {
       `<article class="wide">
       <div class="bar"><h2>${t.inspect}</h2><button data-act="back">← ${t.back}</button></div>
       <div class="bar"><span>${t.browse}</span><span>┃ ${t.now}　┊ ${t.cursor}</span></div>
-      <canvas id="scrub"></canvas>${m.cross ? `<div class="legend">${m.walls.length ? `▨ ${t.safe}　◇ ${t.wall}　` : ''}■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
+      <canvas id="scrub"></canvas>${m.strike ? `<div class="legend zoom">${t.zoom} ${[t.full, ...windows.map((w) => seconds(w.start))].map((name, i) => `<button data-act="zoom" data-zoom="${i - 1}" aria-pressed="${this.zoom === i - 1}">${name}</button>`).join(' ')}　◇ ${t.wall}　○ ${t.readyHit}　● ${t.syncHit}　★ ${t.contribution}</div>` : m.cross ? `<div class="legend">${m.walls.length ? `▨ ${t.safe}　◇ ${t.wall}　` : ''}■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
       <div class="details">
         <canvas id="map"></canvas>
         <div class="readout"><div id="actors">${rows.map((r, i) => `<button data-row="${i}">${r.id ? 'E' + r.id : t.you}</button>`).join('')}</div>
@@ -91,11 +94,13 @@ export class Inspector {
       ended = m.drone?.ended[selected.id]
     const last = death ?? ended ?? Infinity
     chart(el('scrub'), t, rows, {
-      now: m.elapsedTicks,
+      now: m.strike ? m.displayTick : m.elapsedTicks,
+      sync: !!m.strike,
+      zoom: this.zoom,
       selected: this.row,
       cursor: this.cursor,
       drone: m.drone,
-      exposed: m.drone ? undefined : m.timeline.exposed,
+      exposed: m.drone || m.strike ? undefined : m.timeline.exposed,
       limit: m.paused ? undefined : m.tick,
     })
     mapView(
@@ -128,9 +133,19 @@ export class Inspector {
       const { pose: p, pad, result } = data
       text += `<div>${t.position} (X, Z) <b>${p.x.toFixed(2)}, ${p.z.toFixed(2)}</b></div>
       <div>${t.direction} (X, Z) <b>${p.dx.toFixed(2)}, ${p.dz.toFixed(2)}</b></div>
-      <div>${m.walls.length ? t.coverTime : m.cross ? t.move : t.pad} <b>${m.walls.length ? (covered(m.walls, p) ? t.safe : t.visible) : m.cross ? '' : pad}${data.moving ? ' · ' + t.move : ''}</b></div>
+      <div>${m.strike ? t.pad : m.walls.length ? t.coverTime : m.cross ? t.move : t.pad} <b>${m.strike ? (direction(p) ? t[direction(p)!] : '—') : m.walls.length ? (covered(m.walls, p) ? t.safe : t.visible) : m.cross ? '' : pad}${data.moving ? ' · ' + t.move : ''}</b></div>
       <div>${t.shot} <b>${result ? t[result] : '—'}</b></div>`
     } else text += '<p>' + t.unrecorded + '</p>'
+    if (m.strike)
+      text +=
+        '<div>' +
+        t.gates +
+        ' <b>' +
+        (directions
+          .filter((d) => isOpen(d, this.cursor))
+          .map((d) => t[d])
+          .join(' · ') || '—') +
+        '</b></div>'
     if (m.drone) {
       const health = m.drone.healthAt(selected.id, this.cursor)
       const reason =

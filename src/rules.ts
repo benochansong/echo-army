@@ -21,7 +21,10 @@ export type Shot = {
   distance: number
   hit: 'wall' | 'miss' | 'shield' | 'core' | 'armor' | 'weak'
 }
+export type Mode = boolean | 'dead' | 'sync'
 export type Signal =
+  | { type: 'cue'; index: number }
+  | { type: 'chord' }
   | { type: 'warning' | 'laser' }
   | { type: 'death'; event: import('./sentinel').Impact }
   | { type: 'impact'; event: import('./sentinel').Impact }

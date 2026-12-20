@@ -1,3 +1,4 @@
+import { shutters, windows, directions, circles, isOpen, type Direction } from './sync'
 import { covered, type Wall } from './walls'
 import { extend } from './timeline'
 const coverCache = new WeakMap<
@@ -33,7 +34,7 @@ export function pick(canvas: HTMLCanvasElement, clientX: number, clientY: number
   const r = canvas.getBoundingClientRect()
   const ratio = (clientX - r.left - inset) / (r.width - inset - margin)
   return {
-    tick: clampTick(Math.round(ratio * DURATION)),
+    tick: clampTick(Math.round(Number(canvas.dataset.start) + ratio * Number(canvas.dataset.span))),
     row: Math.floor((clientY - r.top - scaleHeight) / laneHeight),
   }
 }
@@ -55,6 +56,8 @@ function surface(canvas: HTMLCanvasElement, h: number) {
   return { c, w }
 }
 type Options = {
+  sync?: boolean
+  zoom?: number
   drone?: Sentinel
   walls?: readonly Wall[]
   cross?: boolean
@@ -70,22 +73,45 @@ type Options = {
 export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: Options) {
   const { now, cursor, folded, exposed, limit = DURATION } = opts
   const lane = cursor === undefined ? 17 : laneHeight
-  const h = scaleHeight + (folded ? 0 : rows.length * lane + (opts.drone ? 21 : exposed ? 17 : 3))
+  const h =
+    scaleHeight +
+    (folded ? 0 : rows.length * lane + (opts.sync ? 36 : opts.drone ? 21 : exposed ? 17 : 3))
   const { c, w } = surface(canvas, h)
+  const zoom = opts.sync ? windows[opts.zoom ?? -1] : undefined
+  const start = zoom ? zoom.start - 15 : 0,
+    span = zoom ? 60 : DURATION
+  canvas.dataset.start = String(start)
+  canvas.dataset.span = String(span)
   const width = w - inset - margin,
-    pos = (tick: number) => inset + (width * tick) / DURATION
+    pos = (tick: number) => inset + (width * (tick - start)) / span
   c.fillStyle = dim
-  c.fillText(t.elapsed.toUpperCase(), 7, 11)
-  for (let sec = 0; sec <= 15; sec++) {
-    const x = pos(sec * HZ)
-    c.fillStyle = sec % 3 === 0 ? '#324a60' : '#172b3c'
-    c.fillRect(x, 17, 1, h - 17)
-    if (sec % 3 === 0) {
-      c.textAlign = 'center'
-      c.fillStyle = dim
-      c.fillText(sec + 's', x, 10)
+  c.fillText((zoom ? t.tick : t.elapsed).toUpperCase(), 7, 11)
+  c.save()
+  c.beginPath()
+  c.rect(inset - 12, 0, w - inset + 12, h)
+  c.clip()
+  if (zoom) {
+    for (let j = 0; j <= span; j++) {
+      const x = pos(j + start)
+      c.fillStyle = j % 5 ? '#1f3447' : '#546376'
+      c.fillRect(x, 17, 1, h - 17)
+      if (j % 5 === 0) {
+        c.fillStyle = dim
+        c.fillText(String(start + j), x - 2, 10)
+      }
     }
-  }
+  } else
+    for (let sec = 0; sec <= 15; sec++) {
+      const x = pos(sec * HZ)
+      c.fillStyle = sec % 3 === 0 ? '#324a60' : '#172b3c'
+      c.fillRect(x, 17, 1, h - 17)
+      if (sec % 3 === 0) {
+        c.textAlign = 'center'
+        c.fillStyle = dim
+        c.fillText(sec + 's', x, 10)
+      }
+    }
+  c.restore()
   c.textAlign = 'left'
   if (!folded) {
     rows.forEach(({ id, actions, actual, poses }, i) => {
@@ -125,7 +151,11 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
           center,
         )
       }
-      const walls = opts.walls ?? opts.drone?.walls
+      c.save()
+      c.beginPath()
+      c.rect(inset, y, width + 1, lane)
+      c.clip()
+      const walls = opts.sync ? undefined : (opts.walls ?? opts.drone?.walls)
       if (walls?.length) {
         for (const span of coverage(poses, walls)) {
           if (span.start >= end) break
@@ -178,7 +208,7 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
           }
         }
       }
-      if (!opts.drone && !opts.cross)
+      if (!opts.sync && !opts.drone && !opts.cross)
         actions.pads.forEach((spans, j) => bars(spans, center - 6, 12, color, j ? 'B' : 'A'))
       bars(actions.moving, y + lane - 3, 2, '#d5efff')
       for (const tick of actions.shots) {
@@ -194,6 +224,23 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
           c.fillText('×', pos(hit.tick) - 3, center)
         }
       for (const shot of actual) {
+        if (opts.sync) {
+          const mark = {
+            outside: '×',
+            readyHit: '○',
+            syncHit: '●',
+            contribution: '★',
+            miss: '·',
+            wall: '◇',
+          } as Record<string, string>
+          c.fillStyle =
+            shot.result === 'contribution' ? yellow : shot.result === 'syncHit' ? aqua : '#eff7ff'
+          c.strokeStyle = '#081424'
+          c.lineWidth = 2
+          c.strokeText(mark[shot.result], pos(shot.tick) - 4, center)
+          c.fillText(mark[shot.result], pos(shot.tick) - 4, center)
+          continue
+        }
         if (shot.result === 'wall') {
           c.fillStyle = '#fff'
           c.fillText('◇', pos(shot.tick) - 4, center)
@@ -232,7 +279,29 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         c.fillRect(pos(death) - 1, y, 2, lane)
         c.fillText('†', pos(death) + 3, center)
       }
+      c.restore()
     })
+    if (opts.sync) {
+      directions.forEach((d, i) => {
+        c.fillStyle = dim
+        c.fillText(t[d], 8, h - 30 + i * 11)
+      })
+      c.save()
+      c.beginPath()
+      c.rect(inset, 0, width, h)
+      c.clip()
+      for (const win of windows) {
+        c.fillStyle = '#ffd35b26'
+        c.fillRect(pos(win.start), scaleHeight, pos(win.end) - pos(win.start), h - scaleHeight)
+        win.gates.forEach((g, i) => {
+          c.fillStyle = ['#4cceee', '#62edbe', '#efab61'][i]
+          c.fillRect(pos(g.start), h - 33 + i * 11, pos(g.end) - pos(g.start), 6)
+          c.fillStyle = '#ffef9e'
+          c.fillRect(pos(win.start), h - 33 + i * 11, pos(win.end) - pos(win.start), 6)
+        })
+      }
+      c.restore()
+    }
     if (opts.drone) {
       c.fillStyle = '#ff8377'
       c.fillText(t.drone, 8, h - 10)
@@ -264,6 +333,10 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
         c.fillRect(pos(s.start), h - 11, Math.max(1, pos(s.end) - pos(s.start)), 6)
     }
   }
+  c.save()
+  c.beginPath()
+  c.rect(inset - 4, 0, width + 8, h)
+  c.clip()
   if (now !== undefined) {
     c.fillStyle = '#06102155'
     c.fillRect(pos(now), scaleHeight, pos(DURATION) - pos(now), h - scaleHeight)
@@ -285,6 +358,7 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
     c.stroke()
     c.setLineDash([])
   }
+  c.restore()
 }
 
 export function mapView(
@@ -307,12 +381,21 @@ export function mapView(
   }
   c.textAlign = 'center'
   for (const b of walls) {
-    c.fillStyle = '#6f7e91'
+    c.fillStyle = walls === shutters && isOpen(b.id as Direction, tick) ? '#118a87' : '#6f7e91'
     c.fillRect(pos(b.x0), pos(b.z0), (b.x1 - b.x0) * u, (b.z1 - b.z0) * u)
     c.fillStyle = 'white'
     c.fillText(b.id, pos((b.x0 + b.x1) / 2), pos((b.z0 + b.z1) / 2))
   }
-  if (drone) {
+  if (walls === shutters) {
+    ;[...Object.values(circles), { x: 0, z: 0 }].forEach((p, i) => {
+      c.fillStyle = i === 3 ? '#e42b54' : '#325574'
+      c.beginPath()
+      c.arc(pos(p.x), pos(p.z), u * (i === 3 ? 1.4 : 1.25), 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = 'white'
+      c.fillText(directions[i] ?? '◆', pos(p.x), pos(p.z))
+    })
+  } else if (drone) {
     c.fillStyle = '#6b3845'
     c.beginPath()
     c.arc(w / 2, w / 2, 1.5 * u, 0, Math.PI * 2)

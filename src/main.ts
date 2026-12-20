@@ -1,3 +1,6 @@
+import { directions, circles, windows, isOpen, opportunity } from './sync'
+import type { Mode } from './rules'
+import { summarySync } from './syncUI'
 import { covered } from './walls'
 import * as T from 'three'
 import '@fontsource/barlow-condensed/latin-700.css'
@@ -29,13 +32,14 @@ const mission = new Mission(signal)
 const inspector = new Inspector()
 const editor = new Editor(mission, practiceSignal)
 const world = () => editor.session ?? mission
-let selectedMode: boolean | 'dead' = false
+let selectedMode: Mode = false
 let destroyedAt = -Infinity
-function select(mode: boolean | 'dead') {
+function select(mode: Mode) {
   selectedMode = mode
   translate()
 }
 el('twin').onclick = () => select(false)
+el('sync').onclick = () => select('sync')
 el('dead').onclick = () => select('dead')
 el('cross').onclick = () => select(true)
 let folded = false
@@ -66,7 +70,7 @@ function sample(): Input {
 }
 function signal(event: Signal) {
   if (event.type === 'shot') arena.fire(event.shot, mission.tick + 1)
-  if (event.type === 'won' && mission.cross) destroyedAt = performance.now()
+  if (event.type === 'won' && (mission.cross || mission.strike)) destroyedAt = performance.now()
   if (event.type === 'round') {
     destroyedAt = -Infinity
     arena.reset()
@@ -74,6 +78,7 @@ function signal(event: Signal) {
     inspector.row = inspector.cursor = 0
   }
   if (['rewind', 'round', 'won', 'lost'].includes(event.type)) clearInput()
+  if (event.type === 'won' && mission.strike) return
   if (event.type !== 'impact' || event.event.targetId === 0) audio.play(event)
 }
 
@@ -91,13 +96,40 @@ function translate() {
   t = copy[lang]
   document.documentElement.lang = lang
   el('mission').textContent =
-    selectedMode === 'dead' ? t.third : selectedMode ? t.second : t.mission
+    selectedMode === 'sync'
+      ? t.advanced
+      : selectedMode === 'dead'
+        ? t.third
+        : selectedMode
+          ? t.second
+          : t.mission
   el('name').textContent =
-    selectedMode === 'dead' ? 'DEAD ANGLE' : selectedMode ? 'CROSS FIRE' : 'TWIN LOCK'
+    selectedMode === 'sync'
+      ? 'SYNC STRIKE'
+      : selectedMode === 'dead'
+        ? 'DEAD ANGLE'
+        : selectedMode
+          ? 'CROSS FIRE'
+          : 'TWIN LOCK'
   el('twin').setAttribute('aria-pressed', String(!selectedMode))
   el('cross').setAttribute('aria-pressed', String(selectedMode === true))
   el('dead').setAttribute('aria-pressed', String(selectedMode === 'dead'))
-  el('goal').textContent = selectedMode === 'dead' ? t.goal3 : selectedMode ? t.goal2 : t.goal
+  el('sync').setAttribute('aria-pressed', String(selectedMode === 'sync'))
+  el('guide').hidden = selectedMode !== 'sync'
+  el('opportunities').textContent =
+    directions.map((d) => t[d]).join(' · ') +
+    '　' +
+    windows.map((w) => w.start / HZ + '–' + w.end / HZ + 's').join('  /  ')
+  el('guide').querySelector('summary')!.textContent = t.guide
+  el('guide').querySelector('p')!.textContent = t.route
+  el('goal').textContent =
+    selectedMode === 'sync'
+      ? t.goalSync
+      : selectedMode === 'dead'
+        ? t.goal3
+        : selectedMode
+          ? t.goal2
+          : t.goal
   el('start').querySelector('span')!.textContent = t.start
   home.querySelector('footer')!.innerHTML = controls(t)
   el('lang').innerHTML = icon('globe') + t.language
@@ -132,21 +164,24 @@ function showMenu(m: Mission) {
   if (inspector.opened) return inspector.render(m, t)
   const result = !m.paused
   const title = m.paused ? t.paused : m.phase === 'won' ? t.won : t.lost
-  const stats = result
-    ? `<div class="stats"><div>${t.loop}<b>0${m.round} / 06</b></div>
+  const stats =
+    result && m.strike
+      ? summarySync(m, t)
+      : result
+        ? `<div class="stats"><div>${t.loop}<b>0${m.round} / 06</b></div>
     <div>${t.elapsed}<b>${(m.elapsedTicks / HZ).toFixed(2)} s</b></div>
     <div>${t.you} · ${t.damage}<b>${m.damage.player}</b></div>
     <div>${t.echoes} · ${t.damage}<b>${m.damage.echoes}</b></div></div>${results(m, t)}`
-    : controls(t)
+        : controls(t)
   put(
     menu,
-    `<article><div class="kicker"><i class="stripes"></i>${m.walls.length ? t.third + ' / DEAD ANGLE' : m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
+    `<article><div class="kicker"><i class="stripes"></i>${m.strike ? t.advanced + ' / SYNC STRIKE' : m.walls.length ? t.third + ' / DEAD ANGLE' : m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
     <h2>${title}</h2>${stats}
     ${m.undoId ? `<button class="undo" data-act="undo">${t.undo} · E${m.undoId}</button>` : ''}
     <div class="buttons">
     ${result ? '' : `<button class="primary" data-act="resume">${t.resume}</button>`}
     ${m.phase === 'rewind' ? '' : `<button data-act="inspect">${t.inspect}</button>`}
-    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.walls.length && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
+    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.strike && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
   )
 }
 function coverMessage(m: Mission) {
@@ -178,11 +213,12 @@ function hud(m: Mission) {
       Math.max(0, m.tick - 1),
       [{ poses: mission.recordings[slot - 1], dashed: true, echo: true }, { poses: m.recording }],
       m.drone,
+      m.walls,
     )
   }
   const d = m.drone
   const status = el('coverState')
-  status.hidden = !m.walls.length || m.endReason === 'DEATH'
+  status.hidden = !!m.strike || !m.walls.length || m.endReason === 'DEATH'
   if (!status.hidden) {
     const safe = covered(m.walls, m.actors[0])
     const key = safe ? 'safe' : 'visible'
@@ -199,7 +235,24 @@ function hud(m: Mission) {
     game.style.setProperty('--bearing', Math.atan2(-p.x, p.z) + 'rad')
   }
   const cover = coverMessage(m)
-  if (d) {
+  if (m.strike) {
+    const tick = m.displayTick
+    const next = windows.find((w) => w.end > tick)
+    const active = opportunity(tick) >= 0
+    const cue = active
+      ? t.nowFire
+      : next
+        ? t.until + ' ' + (Math.ceil(((next.start - tick) * 10) / HZ) / 10).toFixed(1) + 's'
+        : '—'
+    put(el('core'), '<span class="syncCue ' + (active ? 'on' : '') + '">' + cue + '</span>')
+    directions.forEach((dir, i) => {
+      const n = labels[i]
+      const open = isOpen(dir, tick)
+      n.className = 'compass' + (open ? ' on' : '')
+      setText(n, (m.strike!.recent.some((h) => h.dir === dir) ? '◆ ' : open ? '◇ ' : '× ') + t[dir])
+      arena.place(n, circles[dir], -2.3)
+    })
+  } else if (d) {
     const hp = d.health[0]
     el('training').classList.toggle('low', !slot && hp <= 25)
     put(
@@ -248,31 +301,39 @@ function hud(m: Mission) {
   })
   setText(
     el('hint'),
-    slot
-      ? `WASD ${t.move} · ${t.aim} / ${t.fire} · ${t.escape}`
-      : m.walls.length && d
-        ? d.target > 0
-          ? t.opposite.replace('{n}', String(d.target))
-          : d.firstWallTick >= 0 && m.tick - d.firstWallTick < 240
-            ? t.edge
-            : t.goal3
-        : d
-          ? cover && m.tick < 175
-            ? cover
-            : d.target > 0
-              ? t.flank.replace('{n}', String(d.target))
-              : m.tick < 240 && d.firstBlock < 0
-                ? t.goal2
-                : d.firstBlock >= 0
-                  ? t.blocked
-                  : t.goal2
-          : m.unlocked
-            ? t.shoot
-            : m.round > 1
-              ? t.other
-              : m.pads.some(Boolean)
-                ? t.wait
-                : t.goal,
+    m.strike
+      ? opportunity(m.displayTick) >= 0
+        ? t.nowFire
+        : m.displayTick >= windows[1].end
+          ? t.keep
+          : m.displayTick >= windows[0].end
+            ? t.two + ' ' + (windows[1].start / HZ).toFixed(1) + 's'
+            : t.attempt
+      : slot
+        ? `WASD ${t.move} · ${t.aim} / ${t.fire} · ${t.escape}`
+        : m.walls.length && d
+          ? d.target > 0
+            ? t.opposite.replace('{n}', String(d.target))
+            : d.firstWallTick >= 0 && m.tick - d.firstWallTick < 240
+              ? t.edge
+              : t.goal3
+          : d
+            ? cover && m.tick < 175
+              ? cover
+              : d.target > 0
+                ? t.flank.replace('{n}', String(d.target))
+                : m.tick < 240 && d.firstBlock < 0
+                  ? t.goal2
+                  : d.firstBlock >= 0
+                    ? t.blocked
+                    : t.goal2
+            : m.unlocked
+              ? t.shoot
+              : m.round > 1
+                ? t.other
+                : m.pads.some(Boolean)
+                  ? t.wait
+                  : t.goal,
   )
   setText(el('rewind'), cover || (d && m.round === 1 ? t.lure : '◀◀  ' + t.rewind))
   el('rewind').classList.toggle('lure', !!cover || (!!d && m.round === 1))
@@ -305,17 +366,21 @@ function refresh() {
         : ''
     setText(
       el('next'),
-      m.walls.length && cover && m.tick < 175
-        ? cover
-        : m.drone && m.round === 1 && m.tick < 240
-          ? t.dodge
-          : note,
+      m.strike
+        ? windows.map((w) => w.start / HZ + '–' + w.end / HZ + 's').join('  /  ')
+        : m.walls.length && cover && m.tick < 175
+          ? cover
+          : m.drone && m.round === 1 && m.tick < 240
+            ? t.dodge
+            : note,
     )
     setText(el('toggle'), 'T  ' + t.timeline + (folded ? ' ▴' : ' ▾'))
     chart(el('chart'), t, m.timeline.rows, {
-      now: m.elapsedTicks,
+      now: m.strike ? m.displayTick : m.elapsedTicks,
+      sync: !!m.strike,
+      limit: m.strike && m.phase === 'won' ? m.tick : undefined,
       drone: m.drone,
-      exposed: m.drone ? undefined : m.timeline.exposed,
+      exposed: m.drone || m.strike ? undefined : m.timeline.exposed,
       folded,
       practice: m.practiceSlot,
     })
@@ -351,7 +416,7 @@ menu.onclick = (e) => {
     refresh()
   }
   if (act === 'next') {
-    select(mission.cross ? 'dead' : true)
+    select(mission.walls.length ? 'sync' : mission.cross ? 'dead' : true)
     start()
   }
   if (act === 'change' && (!mission.paused || window.confirm(t.leave))) {
@@ -363,6 +428,10 @@ menu.onclick = (e) => {
   if (act === 'inspect') {
     inspector.open(mission)
     refresh()
+  }
+  if (act === 'zoom') {
+    inspector.zoom = Number((e.target as HTMLElement).dataset.zoom)
+    seek(inspector.zoom < 0 ? inspector.cursor : windows[inspector.zoom].start)
   }
   if (act === 'back') {
     inspector.opened = false
@@ -399,6 +468,9 @@ menu.onclick = (e) => {
 function seek(tick: number, row = inspector.row) {
   if (editor.comparing) return editor.seek(tick, t)
   inspector.cursor = clampTick(tick, mission.paused ? DURATION - 1 : mission.tick - 1)
+  const zoom = windows[inspector.zoom]
+  if (zoom && (inspector.cursor < zoom.start - 15 || inspector.cursor > zoom.start + 45))
+    inspector.zoom = -1
   if (row >= 0 && row < mission.actors.length) inspector.row = row
   inspector.render(mission, t)
 }

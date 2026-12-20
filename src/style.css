@@ -719,3 +719,66 @@ article .controls {
 #missions button[aria-pressed='false']:hover {
   border-color: #6e93a6;
 }
+#missions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  max-width: min(37vw, 480px);
+}
+#guide {
+  max-width: 37vw;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--aqua);
+  margin-top: 1vh;
+}
+#guide summary {
+  cursor: pointer;
+  color: #fff;
+  margin-top: 4px;
+}
+#guide p {
+  color: #c0d6e8;
+  word-break: keep-all;
+}
+#home main:has(#guide:not([hidden])) .wordmark {
+  width: min(31vw, 47vh);
+  margin: 2vh 0;
+}
+#guide:not([hidden]) + #start {
+  margin-top: 2vh;
+}
+.compass,
+.syncCue {
+  font:
+    700 14px Inter,
+    sans-serif;
+  color: #c8dbed;
+  background: #0b2032;
+  border: 1px solid #415b72;
+  padding: 4px 10px;
+  border-radius: 4px;
+}
+.compass.on,
+.syncCue.on {
+  background: var(--aqua);
+  color: #021a23;
+  text-shadow: none !important;
+}
+#menu .zoom button {
+  min-height: 26px;
+  font-size: 12px;
+  padding: 3px 9px;
+}
+#menu .zoom button[aria-pressed='true'] {
+  color: var(--aqua);
+  border-color: var(--aqua);
+}
+.syncReport {
+  line-height: 1.7;
+  color: #c6dce9;
+  font-size: 14px;
+  margin-top: 12px;
+}
+.syncReport strong {
+  color: var(--aqua);
+}

@@ -59,6 +59,7 @@ export class Editor {
       cursor: this.cursor,
       names,
       cross: this.main.cross,
+      sync: !!this.main.strike,
       walls: this.main.walls,
     })
     mapView(
@@ -110,16 +111,25 @@ export class Editor {
     const names = [t.original, t.candidate.toUpperCase()]
     const table = this.diff
       ? `<table id="metrics">
-      <thead><tr>${(p.cross ? ['', t.firstShot, t.shots, t.contacts, t.last, ...(p.walls.length ? [t.coverTime, t.wall] : [])] : ['', 'A', 'B', t.firstShot, t.shots, t.both]).map((s) => '<th>' + s + '</th>').join('')}</tr></thead><tbody>
+      <thead><tr>${(p.strike ? ['', t.syncHit + ' ①', t.syncHit + ' ②', t.shots, t.contribution] : p.cross ? ['', t.firstShot, t.shots, t.contacts, t.last, ...(p.walls.length ? [t.coverTime, t.wall] : [])] : ['', 'A', 'B', t.firstShot, t.shots, t.both]).map((s) => '<th>' + s + '</th>').join('')}</tr></thead><tbody>
       ${this.diff.metrics
-        .map(
-          (r, i) =>
-            `<tr><td>${i ? '━' : '┄'} ${names[i]}</td>${
-              p.cross
-                ? ''
-                : `<td>${seconds(r.a)}</td>
+        .map((r, i) =>
+          r.sync
+            ? '<tr><td>' +
+              names[i] +
+              '</td><td>' +
+              r.sync.counts.join('</td><td>') +
+              '</td><td>' +
+              r.count +
+              '</td><td>' +
+              seconds(r.sync.tick) +
+              '</td></tr>'
+            : `<tr><td>${i ? '━' : '┄'} ${names[i]}</td>${
+                p.cross
+                  ? ''
+                  : `<td>${seconds(r.a)}</td>
         <td>${seconds(r.b)}</td>`
-            }<td>${seconds(r.first)}</td><td>${r.count}</td><td>${p.cross ? r.contacts : seconds(r.both)}</td>${p.cross ? '<td>' + seconds(this.diff!.rows[i].poses.length - 1) + '</td>' : ''}${p.walls.length ? '<td>' + seconds(r.cover) + '</td><td>' + r.blocked + '</td>' : ''}</tr>`,
+              }<td>${seconds(r.first)}</td><td>${r.count}</td><td>${p.cross ? r.contacts : seconds(r.both)}</td>${p.cross ? '<td>' + seconds(this.diff!.rows[i].poses.length - 1) + '</td>' : ''}${p.walls.length ? '<td>' + seconds(r.cover) + '</td><td>' + r.blocked + '</td>' : ''}</tr>`,
         )
         .join('')}
       </tbody></table>`
@@ -131,7 +141,7 @@ export class Editor {
       <div class="bar">${t.scrub}</div>
       <canvas id="scrub"></canvas>
       <div class="details"><canvas id="map"></canvas><div class="readout">${table}
-      <p>${this.error ? t[this.error] : p.cross ? t.estimate : t.coordination}</p></div></div>
+      <p>${this.error ? t[this.error] : p.strike ? t.estimateStrike : p.cross ? t.estimate : t.coordination}</p></div></div>
       <div class="buttons"><button class="primary" data-act="apply" ${this.error ? 'disabled' : ''}>${t.apply}</button>
        <button data-act="again">${t.again}</button><button data-act="cancel">${t.decline}</button></div>
     </article>`,
