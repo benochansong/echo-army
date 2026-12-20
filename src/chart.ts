@@ -1,5 +1,23 @@
-import { forward, lengthToWall, type Sentinel } from './sentinel'
-import { CORE, HZ, DURATION, PADS, type Recording } from './rules'
+import { covered, type Wall } from './walls'
+import { extend } from './timeline'
+const coverCache = new WeakMap<
+  Recording,
+  { count: number; walls: readonly Wall[]; spans: Span[] }
+>()
+function coverage(poses: Recording, walls: readonly Wall[]) {
+  let entry = coverCache.get(poses)
+  if (!entry || entry.walls !== walls) {
+    entry = { count: 0, walls, spans: [] }
+    coverCache.set(poses, entry)
+  }
+  while (entry.count < poses.length) {
+    const i = entry.count++
+    if (covered(walls, poses[i])) extend(entry.spans, i)
+  }
+  return entry.spans
+}
+import { forward, beamLength, type Sentinel } from './sentinel'
+import { CORE, type Point, HZ, DURATION, PADS, type Recording } from './rules'
 import { clampTick, type Track, type Span } from './timeline'
 import type { Text } from './text'
 
@@ -38,6 +56,7 @@ function surface(canvas: HTMLCanvasElement, h: number) {
 }
 type Options = {
   drone?: Sentinel
+  walls?: readonly Wall[]
   cross?: boolean
   now?: number
   selected?: number
@@ -106,6 +125,29 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
           center,
         )
       }
+      const walls = opts.walls ?? opts.drone?.walls
+      if (walls?.length) {
+        for (const span of coverage(poses, walls)) {
+          if (span.start >= end) break
+          const x = pos(span.start),
+            right = pos(Math.min(span.end, end))
+          c.save()
+          c.beginPath()
+          c.rect(x, y + 1, right - x, lane - 3)
+          c.clip()
+          c.fillStyle = '#10535d'
+          c.fillRect(x, y, right - x, lane)
+          c.beginPath()
+          c.lineWidth = 1
+          c.strokeStyle = '#23c6bc'
+          for (let j = x - lane; j < right; j += 7) {
+            c.moveTo(j, y)
+            c.lineTo(j + lane, y + lane)
+          }
+          c.stroke()
+          c.restore()
+        }
+      }
       const sourceEnd = poses.endReason === 'DEATH' ? poses.length : DURATION
       const cut = Math.min(stop, sourceEnd)
       if (cut < DURATION) {
@@ -152,6 +194,10 @@ export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: O
           c.fillText('×', pos(hit.tick) - 3, center)
         }
       for (const shot of actual) {
+        if (shot.result === 'wall') {
+          c.fillStyle = '#fff'
+          c.fillText('◇', pos(shot.tick) - 4, center)
+        }
         if (shot.result === 'armor') {
           c.fillStyle = '#55baff'
           c.fillRect(pos(shot.tick) - 3, center - 3, 6, 6)
@@ -246,6 +292,8 @@ export function mapView(
   tick: number,
   paths: { poses: Recording; dashed?: boolean; echo?: boolean }[],
   drone?: Sentinel | true,
+  walls: readonly Wall[] = drone && drone !== true ? drone.walls : [],
+  block?: Point,
 ) {
   const { c, w } = surface(canvas, canvas.clientWidth)
   const u = w / 24,
@@ -258,6 +306,12 @@ export function mapView(
     c.fillRect(0, i * u, w, 1)
   }
   c.textAlign = 'center'
+  for (const b of walls) {
+    c.fillStyle = '#6f7e91'
+    c.fillRect(pos(b.x0), pos(b.z0), (b.x1 - b.x0) * u, (b.z1 - b.z0) * u)
+    c.fillStyle = 'white'
+    c.fillText(b.id, pos((b.x0 + b.x1) / 2), pos((b.z0 + b.z1) / 2))
+  }
   if (drone) {
     c.fillStyle = '#6b3845'
     c.beginPath()
@@ -266,7 +320,7 @@ export function mapView(
     const snap = drone !== true && drone.history[tick]
     if (snap) {
       const f = forward(snap.angle)
-      const length = ['LOCK', 'FIRE'].includes(snap.state) ? lengthToWall(f) : 2
+      const length = ['LOCK', 'FIRE'].includes(snap.state) ? beamLength(walls, f) : 2
       c.strokeStyle = '#ff455d'
       c.lineWidth = 3
       c.beginPath()
@@ -314,5 +368,11 @@ export function mapView(
     c.lineTo(arrow - 6, 4)
     c.stroke()
     c.restore()
+  }
+  if (block) {
+    c.fillStyle = 'white'
+    c.beginPath()
+    c.arc(pos(block.x), pos(block.z), 4, 0, Math.PI * 2)
+    c.fill()
   }
 }

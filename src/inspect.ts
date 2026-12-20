@@ -1,3 +1,4 @@
+import { covered } from './walls'
 import type { Mission } from './simulation'
 import { chart, mapView, seconds } from './chart'
 import type { Text } from './text'
@@ -9,7 +10,7 @@ export const legend = (t: Text) =>
 export function results(m: Mission, t: Text) {
   const drone = m.drone
   if (drone)
-    return `<table id="results" class="survival"><thead><tr>${[t.shooter, t.armor, t.weak, t.damage, t.attention, t.laser, t.kill, t.taken, t.hp, t.last, t.reason].map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${m.timeline.rows
+    return `<table id="results" class="survival"><thead><tr>${[t.shooter, t.armor, t.weak, t.damage, t.attention, t.laser, t.kill, t.taken, t.hp, t.last, ...(m.walls.length ? [t.coverTime, t.wall] : []), t.reason].map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${m.timeline.rows
       .map((r) => {
         const a = stats(r)
         const death = drone.deaths[r.id],
@@ -37,6 +38,12 @@ export function results(m: Mission, t: Text) {
             100 - drone.health[r.id],
             drone.health[r.id],
             seconds(death ?? ended ?? m.tick - 1),
+            ...(m.walls.length
+              ? [
+                  seconds(drone.coverTicks[r.id]),
+                  r.actual.filter((h) => h.result === 'wall').length,
+                ]
+              : []),
             reason,
           ]
             .map((v) => '<td>' + v + '</td>')
@@ -69,7 +76,7 @@ export class Inspector {
       `<article class="wide">
       <div class="bar"><h2>${t.inspect}</h2><button data-act="back">← ${t.back}</button></div>
       <div class="bar"><span>${t.browse}</span><span>┃ ${t.now}　┊ ${t.cursor}</span></div>
-      <canvas id="scrub"></canvas>${m.cross ? `<div class="legend">■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
+      <canvas id="scrub"></canvas>${m.cross ? `<div class="legend">${m.walls.length ? `▨ ${t.safe}　◇ ${t.wall}　` : ''}■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　† ${t.dead}　┃ ${t.ended}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
       <div class="details">
         <canvas id="map"></canvas>
         <div class="readout"><div id="actors">${rows.map((r, i) => `<button data-row="${i}">${r.id ? 'E' + r.id : t.you}</button>`).join('')}</div>
@@ -101,6 +108,8 @@ export class Inspector {
         },
       ],
       m.drone,
+      m.walls,
+      selected.actual.find((h) => h.tick === this.cursor)?.wall,
     )
     el('actors')
       .querySelectorAll('button')
@@ -119,7 +128,7 @@ export class Inspector {
       const { pose: p, pad, result } = data
       text += `<div>${t.position} (X, Z) <b>${p.x.toFixed(2)}, ${p.z.toFixed(2)}</b></div>
       <div>${t.direction} (X, Z) <b>${p.dx.toFixed(2)}, ${p.dz.toFixed(2)}</b></div>
-      <div>${m.cross ? t.move : t.pad} <b>${m.cross ? '' : pad}${data.moving ? ' · ' + t.move : ''}</b></div>
+      <div>${m.walls.length ? t.coverTime : m.cross ? t.move : t.pad} <b>${m.walls.length ? (covered(m.walls, p) ? t.safe : t.visible) : m.cross ? '' : pad}${data.moving ? ' · ' + t.move : ''}</b></div>
       <div>${t.shot} <b>${result ? t[result] : '—'}</b></div>`
     } else text += '<p>' + t.unrecorded + '</p>'
     if (m.drone) {

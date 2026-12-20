@@ -1,9 +1,10 @@
-import { config, intersect } from './sentinel'
+import { covered, overlaps, type Wall } from './walls'
+import { config, traceShot } from './sentinel'
 import { ARENA_HALF, CORE, CORE_RADIUS, DURATION, HZ, START, onPad, type Recording } from './rules'
 import { summarize, type Span, type Track } from './timeline'
 
 // Return an error key so validation and presentation use the same rule.
-export function invalid(poses: Recording, cross = false) {
+export function invalid(poses: Recording, cross = false, walls: readonly Wall[] = []) {
   if (poses.length !== DURATION) return 'incomplete'
   let next = 0
   for (let i = 0; i < DURATION; i++) {
@@ -11,6 +12,7 @@ export function invalid(poses: Recording, cross = false) {
       prev = poses[i - 1] ?? START
     if (!p) return 'incomplete'
     if (
+      walls.some((w) => overlaps(w, p, config.soldier)) ||
       ![p.x, p.z, p.dx, p.dz].every(Number.isFinite) ||
       typeof p.fired !== 'boolean' ||
       Math.max(Math.abs(p.x), Math.abs(p.z)) >
@@ -53,6 +55,7 @@ export function compare(
   slot: number,
   candidate: Recording,
   cross = false,
+  walls: readonly Wall[] = [],
 ) {
   const versions = [echoes[slot - 1], candidate]
   const rows: Track[] = versions.map((poses) => ({
@@ -66,7 +69,11 @@ export function compare(
     b: duration(actions.pads[1]),
     first: actions.shots[0],
     count: actions.shots.length,
-    contacts: cross ? actions.shots.filter((t) => intersect(poses[t]) !== null).length : 0,
+    cover: walls.length ? poses.filter((p) => covered(walls, p)).length : 0,
+    blocked: walls.length ? actions.shots.filter((t) => traceShot(poses[t], walls).wall).length : 0,
+    contacts: cross
+      ? actions.shots.filter((t) => traceShot(poses[t], walls).distance !== null).length
+      : 0,
     both: cross ? 0 : cooperation(echoes.map((tape, i) => (i === slot - 1 ? poses : tape))),
   }))
   return { rows, metrics }

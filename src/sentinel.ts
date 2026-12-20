@@ -1,3 +1,4 @@
+import { firstWall, covered, origin, type Wall } from './walls'
 import { ARENA_HALF, type Pose, type Point, type Signal } from './rules'
 export const config = {
   radius: 1.5,
@@ -31,9 +32,21 @@ export function intersect(p: Pose, center: Point = { x: 0, z: 0 }, radius = C.ra
   const chord = radius ** 2 - (x * p.dz - z * p.dx) ** 2
   return d < 0 || chord < -C.epsilon ? null : Math.max(0, d - Math.sqrt(Math.max(0, chord)))
 }
-export function laserHits(angle: number, p: Point) {
+export function traceShot(p: Pose, walls: readonly Wall[]) {
+  const distance = intersect(p)
+  const wall = walls.length ? firstWall(walls, p, { x: p.dx, z: p.dz }, distance ?? Infinity) : null
+  return { distance: wall ? null : distance, wall }
+}
+export function beamLength(walls: readonly Wall[], f: Point) {
+  return firstWall(walls, origin, f, lengthToWall(f))?.distance ?? lengthToWall(f)
+}
+export function laserHits(angle: number, p: Point, walls: readonly Wall[] = []) {
   const f = forward(angle),
     projection = Math.max(0, Math.min(lengthToWall(f), p.x * f.x + p.z * f.z))
+  if (walls.length) {
+    const along = p.x * f.x + p.z * f.z
+    if (along <= 0 || along >= beamLength(walls, f) - C.epsilon || covered(walls, p)) return false
+  }
   return (
     Math.hypot(p.x - f.x * projection, p.z - f.z * projection) <= C.soldier + C.halfBeam + C.epsilon
   )
@@ -43,6 +56,7 @@ export class Sentinel {
   constructor(
     readonly round = 1,
     readonly practice = false,
+    readonly walls: readonly Wall[] = [],
   ) {}
   readonly health = Array<number>(6).fill(100)
   readonly deaths: (number | undefined)[] = []
@@ -67,6 +81,8 @@ export class Sentinel {
     for (const hit of this.impacts) if (hit.targetId === id && hit.tick <= tick) hp = hit.after
     return hp
   }
+  readonly coverTicks = Array<number>(6).fill(0)
+  firstWallTick = -1
   angle = 0
   state: State = 'TRACK'
   target = -1
@@ -81,12 +97,19 @@ export class Sentinel {
   spans: { start: number; end: number; target: number; state: State }[] = []
   track(t: number, actors: Candidate[]) {
     for (const a of actors) if (a.distance !== null) this.threats[a.id] = t
+    if (this.walls.length)
+      actors = actors.filter((a) => {
+        if (!covered(this.walls, a.p)) return true
+        this.coverTicks[a.id]++
+        return false
+      })
     if (!actors.some((a) => a.id === this.target)) this.target = -1
     if (t <= this.fireAt) {
       this.state = t === this.fireAt ? 'FIRE' : 'LOCK'
       return
     }
     this.state = t <= this.fireAt + C.recover ? 'RECOVER' : 'TRACK'
+    if (!actors.length) return
     const valid = (id: number) => t - this.threats[id] < C.threat
     const recent = (id: number) => (valid(id) ? this.threats[id] : -1)
     const dist = (p: Point) => Math.hypot(p.x, p.z)
@@ -117,7 +140,7 @@ export class Sentinel {
       emit({ type: 'laser' })
       const hits: Impact[] = []
       for (const a of actors)
-        if (laserHits(this.angle, a.p)) {
+        if (laserHits(this.angle, a.p, this.walls)) {
           const event = this.receive({ tick: t, attackId: this.attackId, targetId: a.id })
           if (event) hits.push(event)
         }

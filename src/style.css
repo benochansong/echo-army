@@ -673,3 +673,49 @@ article .controls {
     gap: 12px;
   }
 }
+#coverState {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  font-weight: 750;
+  padding: 3px 6px;
+  background: #2b1320ed;
+  color: #ffac86;
+  border: 1px solid currentColor;
+  transform: translate(-50%, -50%);
+  border-radius: 3px;
+  transition:
+    color 0.18s,
+    background 0.18s;
+}
+#coverState.safe {
+  color: var(--aqua);
+  background: #072833ee;
+}
+#coverState svg {
+  width: 15px;
+  height: 15px;
+}
+#missions button {
+  padding: 0 clamp(8px, 1vw, 18px);
+  font-size: clamp(11px, 1vw, 16px);
+}
+@media (max-width: 1100px) {
+  #missions {
+    gap: 4px;
+  }
+  #missions button {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+#missions button[aria-pressed='true'] {
+  background: var(--aqua);
+  color: #071421;
+}
+#missions button[aria-pressed='false']:hover {
+  border-color: #6e93a6;
+}

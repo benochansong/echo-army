@@ -258,9 +258,13 @@ article .buttons button {
     width: 217px;
   }
 }
-#menu article:has(.survival) {
-  width: min(975px, 95vw);
+#menu article:has(#results.survival) {
+  width: min(1110px, 96vw);
+  word-break: keep-all;
   padding: 24px;
+}
+.survival th {
+  white-space: nowrap;
 }
 .survival td,
 .survival th {
@@ -272,4 +276,17 @@ article .buttons button {
 }
 .vitals {
   color: var(--aqua);
+}
+@media (max-width: 1100px) {
+  #menu article:has(#results.survival) {
+    padding: 16px;
+  }
+  .survival td,
+  .survival th {
+    font-size: 11px;
+    padding: 7px 3px;
+  }
+  .survival th {
+    white-space: normal;
+  }
 }

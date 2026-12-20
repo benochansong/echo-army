@@ -1,3 +1,4 @@
+import { barricades } from './barricades'
 import { droneModel } from './droneModel'
 import * as T from 'three'
 import { CORE, PADS, type Mission, type Shot, type Point } from './simulation'
@@ -199,7 +200,11 @@ function makeEffect(scene: T.Scene) {
     splash.visible = alive && shot?.hit === 'shield'
     for (const spark of sparks)
       spark.visible =
-        alive && (shot?.hit === 'core' || shot?.hit === 'armor' || shot?.hit === 'weak')
+        alive &&
+        (shot?.hit === 'wall' ||
+          shot?.hit === 'core' ||
+          shot?.hit === 'armor' ||
+          shot?.hit === 'weak')
     if (!shot || !alive) return
     const { origin: p, distance: d } = shot
     mat.opacity = 1 - age
@@ -211,9 +216,9 @@ function makeEffect(scene: T.Scene) {
     sparks.forEach((spark, i) => {
       const angle = i * 2.4
       spark.position.set(
-        x + Math.cos(angle) * age * 1.6,
+        x + Math.cos(angle) * age * (shot?.hit === 'wall' ? 0.54 : 1.6),
         1.4 + age * (i % 3) - age * age,
-        z + Math.sin(angle) * age * 1.6,
+        z + Math.sin(angle) * age * (shot?.hit === 'wall' ? 0.54 : 1.6),
       )
       spark.rotation.z = angle + age * 4
     })
@@ -229,13 +234,15 @@ function makeEffect(scene: T.Scene) {
       start = t
       const { origin: p, distance: d } = s
       mat.color.setHex(
-        s.hit === 'shield' || s.hit === 'armor'
-          ? 0x51bdff
-          : s.hit === 'core' || s.hit === 'weak'
-            ? 0xff8536
-            : s.actor
-              ? cyan
-              : amber,
+        s.hit === 'wall'
+          ? 0xffffff
+          : s.hit === 'shield' || s.hit === 'armor'
+            ? 0x51bdff
+            : s.hit === 'core' || s.hit === 'weak'
+              ? 0xff8536
+              : s.actor
+                ? cyan
+                : amber,
       )
       flash.material.color.copy(mat.color)
       const from = Math.min(1.26, d * 0.7)
@@ -255,6 +262,7 @@ export class Arena {
   private twin = group(this.scene)
   private pads?: ReturnType<typeof makePad>[]
   private core?: ReturnType<typeof makeCore>
+  private walls?: ReturnType<typeof barricades>
   private drone?: ReturnType<typeof droneModel>
   private units = Array.from({ length: 6 }, (_, i) => actor(this.scene, i))
   private effects = Array.from({ length: 12 }, () => makeEffect(this.scene))
@@ -324,6 +332,11 @@ export class Arena {
 
   draw(renderer: T.WebGLRenderer, m: Mission, progress = 0) {
     const tick = m.tick
+    if (m.walls.length) {
+      this.walls ??= barricades(this.scene, m.walls)
+      this.walls.draw(m)
+    }
+    if (this.walls) this.walls.root.visible = !!m.walls.length
     this.twin.visible = !m.drone
     if (this.drone) this.drone.root.visible = !!m.drone
     if (m.drone) {

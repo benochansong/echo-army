@@ -1,6 +1,8 @@
 import type { Text } from './text'
 
 const icons = {
+  safe: '<path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/>',
+  visible: '<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   volume: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/>',
   muted: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/>',
   globe:
@@ -46,7 +48,7 @@ export const layout = `
     <main>
       <div class="kicker"><i class="stripes"></i><span id="mission"></span><em></em><span id="name"></span></div>
       <h1>${title}</h1>
-      <div id="missions"><button id="twin">01　TWIN LOCK</button><button id="cross">02　CROSS FIRE</button></div><p id="goal"></p>
+      <div id="missions"><button id="twin">01　TWIN LOCK</button><button id="cross">02　CROSS FIRE</button><button id="dead">03　DEAD ANGLE</button></div><p id="goal"></p>
       <button id="start" class="primary"><span></span>${icon('next')}</button>
     </main>
     <footer></footer>
@@ -57,7 +59,7 @@ export const layout = `
       <div id="counts"></div><div id="time"><small></small><strong></strong></div>
       <div id="core"></div>
     </header>
-    <div id="training" hidden></div><div id="labels"></div>
+    <div id="coverState" hidden></div><div id="training" hidden></div><div id="labels"></div>
     <aside id="practice" hidden><b></b><canvas id="practiceMap"></canvas><small></small></aside>
     <div id="prepare" hidden></div>
     <div id="strip"><div id="notes"><span id="hint"></span><b id="next"></b><span id="toggle"></span></div><canvas id="chart"></canvas></div>

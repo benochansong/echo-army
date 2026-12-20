@@ -36,15 +36,16 @@ export class Editor {
   finish() {
     const p = this.session
     if (!p || !this.comparing) return
-    this.error = invalid(p.recording, p.cross)
-    if (!this.error) this.diff = compare(this.main.recordings, p.practiceSlot, p.recording, p.cross)
+    this.error = invalid(p.recording, p.cross, p.walls)
+    if (!this.error)
+      this.diff = compare(this.main.recordings, p.practiceSlot, p.recording, p.cross, p.walls)
   }
   commit(now: number) {
     const action = this.confirm
     this.confirm = null
     if (action === 'restore' && !this.session && this.main.undo(now)) this.clear()
     if (action === 'replace' && this.comparing && this.session) {
-      this.error = invalid(this.session.recording, this.main.cross)
+      this.error = invalid(this.session.recording, this.main.cross, this.main.walls)
       if (!this.error && this.main.replace(this.session.practiceSlot, this.session.recording, now))
         this.clear()
     }
@@ -54,12 +55,18 @@ export class Editor {
     this.cursor = clampTick(tick)
     const { rows } = this.diff
     const names = [t.original, t.candidate.toUpperCase()]
-    chart(el('scrub'), t, rows, { cursor: this.cursor, names, cross: this.main.cross })
+    chart(el('scrub'), t, rows, {
+      cursor: this.cursor,
+      names,
+      cross: this.main.cross,
+      walls: this.main.walls,
+    })
     mapView(
       el('map'),
       this.cursor,
       [{ poses: rows[0].poses, dashed: true, echo: true }, { poses: rows[1].poses }],
       this.main.cross ? true : undefined,
+      this.main.walls,
     )
     setText(
       el('compareTime'),
@@ -103,7 +110,7 @@ export class Editor {
     const names = [t.original, t.candidate.toUpperCase()]
     const table = this.diff
       ? `<table id="metrics">
-      <thead><tr>${(p.cross ? ['', t.firstShot, t.shots, t.contacts, t.last] : ['', 'A', 'B', t.firstShot, t.shots, t.both]).map((s) => '<th>' + s + '</th>').join('')}</tr></thead><tbody>
+      <thead><tr>${(p.cross ? ['', t.firstShot, t.shots, t.contacts, t.last, ...(p.walls.length ? [t.coverTime, t.wall] : [])] : ['', 'A', 'B', t.firstShot, t.shots, t.both]).map((s) => '<th>' + s + '</th>').join('')}</tr></thead><tbody>
       ${this.diff.metrics
         .map(
           (r, i) =>
@@ -112,7 +119,7 @@ export class Editor {
                 ? ''
                 : `<td>${seconds(r.a)}</td>
         <td>${seconds(r.b)}</td>`
-            }<td>${seconds(r.first)}</td><td>${r.count}</td><td>${p.cross ? r.contacts : seconds(r.both)}</td>${p.cross ? '<td>' + seconds(this.diff!.rows[i].poses.length - 1) + '</td>' : ''}</tr>`,
+            }<td>${seconds(r.first)}</td><td>${r.count}</td><td>${p.cross ? r.contacts : seconds(r.both)}</td>${p.cross ? '<td>' + seconds(this.diff!.rows[i].poses.length - 1) + '</td>' : ''}${p.walls.length ? '<td>' + seconds(r.cover) + '</td><td>' + r.blocked + '</td>' : ''}</tr>`,
         )
         .join('')}
       </tbody></table>`

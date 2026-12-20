@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { group, box, cylinder } from './model'
 import { steel, flat, glowMap } from './floor'
-import { config, forward, lengthToWall, type Sentinel } from './sentinel'
+import { config, forward, beamLength, type Sentinel } from './sentinel'
 export function droneModel(scene: T.Scene) {
   const root = group(scene),
     pivot = group(root),
@@ -84,6 +84,7 @@ export function droneModel(scene: T.Scene) {
   return {
     root,
     draw(d: Sentinel, t: number, progress: number) {
+      target.visible = !d.walls.length
       pivot.rotation.y = d.angle
       ship.position.y = 1.26 + 0.1 * Math.sin(t * 0.062) - progress * 0.68
       wings.forEach((w, i) => {
@@ -96,13 +97,13 @@ export function droneModel(scene: T.Scene) {
       const angle = last >= 0 ? d.history[last].angle : d.angle
       const firing = last >= 0 && t - last <= 7
       const f = forward(firing ? angle : d.angle),
-        length = lengthToWall(f)
+        length = beamLength(d.walls, f)
       const warning = d.state === 'LOCK'
       beam.visible = firing || (warning && d.fireAt - t < 15)
       beam.position.set((f.x * length) / 2, 0.13, (f.z * length) / 2)
       beam.rotation.y = firing ? angle : d.angle
       beam.scale.set(firing ? 0.5 : 0.15, 1, length)
-      dots.forEach((dot) => (dot.visible = warning && dot.position.z < length))
+      dots.forEach((dot) => (dot.visible = warning && dot.position.z + 0.22 <= length))
     },
   }
 }

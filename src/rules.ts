@@ -19,7 +19,7 @@ export type Shot = {
   actor: number
   origin: Pose
   distance: number
-  hit: 'miss' | 'shield' | 'core' | 'armor' | 'weak'
+  hit: 'wall' | 'miss' | 'shield' | 'core' | 'armor' | 'weak'
 }
 export type Signal =
   | { type: 'warning' | 'laser' }

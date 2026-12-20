@@ -48,6 +48,7 @@ export class Sound {
         this.tone(165, 38, 0.29, 'square')
         break
       case 'shot':
+        if (event.shot.hit === 'wall') this.tone(145, 32, 0.19, 'triangle', 0.02)
         this.tone(280, 32, 0.115, 'sawtooth')
         if (event.shot.hit === 'shield' || event.shot.hit === 'armor')
           this.tone(1340, 535, 0.2, 'sine', 0.018)

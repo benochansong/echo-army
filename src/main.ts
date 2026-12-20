@@ -1,3 +1,4 @@
+import { covered } from './walls'
 import * as T from 'three'
 import '@fontsource/barlow-condensed/latin-700.css'
 import './style.css'
@@ -28,13 +29,14 @@ const mission = new Mission(signal)
 const inspector = new Inspector()
 const editor = new Editor(mission, practiceSignal)
 const world = () => editor.session ?? mission
-let selectedCross = false
+let selectedMode: boolean | 'dead' = false
 let destroyedAt = -Infinity
-function select(cross: boolean) {
-  selectedCross = cross
+function select(mode: boolean | 'dead') {
+  selectedMode = mode
   translate()
 }
 el('twin').onclick = () => select(false)
+el('dead').onclick = () => select('dead')
 el('cross').onclick = () => select(true)
 let folded = false
 const keys = new Set<string>()
@@ -88,11 +90,14 @@ function practiceSignal(event: Signal) {
 function translate() {
   t = copy[lang]
   document.documentElement.lang = lang
-  el('mission').textContent = selectedCross ? t.second : t.mission
-  el('name').textContent = selectedCross ? 'CROSS FIRE' : 'TWIN LOCK'
-  el('twin').setAttribute('aria-pressed', String(!selectedCross))
-  el('cross').setAttribute('aria-pressed', String(selectedCross))
-  el('goal').textContent = selectedCross ? t.goal2 : t.goal
+  el('mission').textContent =
+    selectedMode === 'dead' ? t.third : selectedMode ? t.second : t.mission
+  el('name').textContent =
+    selectedMode === 'dead' ? 'DEAD ANGLE' : selectedMode ? 'CROSS FIRE' : 'TWIN LOCK'
+  el('twin').setAttribute('aria-pressed', String(!selectedMode))
+  el('cross').setAttribute('aria-pressed', String(selectedMode === true))
+  el('dead').setAttribute('aria-pressed', String(selectedMode === 'dead'))
+  el('goal').textContent = selectedMode === 'dead' ? t.goal3 : selectedMode ? t.goal2 : t.goal
   el('start').querySelector('span')!.textContent = t.start
   home.querySelector('footer')!.innerHTML = controls(t)
   el('lang').innerHTML = icon('globe') + t.language
@@ -105,7 +110,7 @@ function translate() {
 function start() {
   folded = false
   audio.start()
-  mission.start(performance.now(), selectedCross)
+  mission.start(performance.now(), selectedMode)
   refresh()
 }
 function advance() {
@@ -135,14 +140,22 @@ function showMenu(m: Mission) {
     : controls(t)
   put(
     menu,
-    `<article><div class="kicker"><i class="stripes"></i>${m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
+    `<article><div class="kicker"><i class="stripes"></i>${m.walls.length ? t.third + ' / DEAD ANGLE' : m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
     <h2>${title}</h2>${stats}
     ${m.undoId ? `<button class="undo" data-act="undo">${t.undo} · E${m.undoId}</button>` : ''}
     <div class="buttons">
     ${result ? '' : `<button class="primary" data-act="resume">${t.resume}</button>`}
     ${m.phase === 'rewind' ? '' : `<button data-act="inspect">${t.inspect}</button>`}
-    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.cross && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
+    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.walls.length && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
   )
+}
+function coverMessage(m: Mission) {
+  const newest = m.recordings.at(-1)
+  return newest?.endReason === 'DEATH'
+    ? t.cover
+        .replace('{n}', String(m.recordings.length))
+        .replace('{s}', ((newest.length - 1) / HZ).toFixed(2))
+    : ''
 }
 function hud(m: Mission) {
   const remaining = (DURATION - m.elapsedTicks) / HZ
@@ -168,6 +181,15 @@ function hud(m: Mission) {
     )
   }
   const d = m.drone
+  const status = el('coverState')
+  status.hidden = !m.walls.length || m.endReason === 'DEATH'
+  if (!status.hidden) {
+    const safe = covered(m.walls, m.actors[0])
+    const key = safe ? 'safe' : 'visible'
+    put(status, icon(key) + t[key])
+    status.classList.toggle('safe', safe)
+    arena.place(status, m.actors[0], m.actors[0].z > 10.7 ? 4 : -0.92)
+  }
   el('training').hidden = !d
   labels.slice(0, 3).forEach((n) => (n.hidden = !!d))
   const recent = d?.impacts.find((h) => h.targetId === slot && m.tick - h.tick <= 10)
@@ -176,13 +198,7 @@ function hud(m: Mission) {
     const p = m.recording[recent.tick]
     game.style.setProperty('--bearing', Math.atan2(-p.x, p.z) + 'rad')
   }
-  const newest = m.recordings.at(-1)
-  const cover =
-    newest?.endReason === 'DEATH'
-      ? t.cover
-          .replace('{n}', String(m.recordings.length))
-          .replace('{s}', ((newest.length - 1) / HZ).toFixed(2))
-      : ''
+  const cover = coverMessage(m)
   if (d) {
     const hp = d.health[0]
     el('training').classList.toggle('low', !slot && hp <= 25)
@@ -234,23 +250,29 @@ function hud(m: Mission) {
     el('hint'),
     slot
       ? `WASD ${t.move} · ${t.aim} / ${t.fire} · ${t.escape}`
-      : d
-        ? cover && m.tick < 175
-          ? cover
-          : d.target > 0
-            ? t.flank.replace('{n}', String(d.target))
-            : m.tick < 240 && d.firstBlock < 0
-              ? t.goal2
-              : d.firstBlock >= 0
-                ? t.blocked
-                : t.goal2
-        : m.unlocked
-          ? t.shoot
-          : m.round > 1
-            ? t.other
-            : m.pads.some(Boolean)
-              ? t.wait
-              : t.goal,
+      : m.walls.length && d
+        ? d.target > 0
+          ? t.opposite.replace('{n}', String(d.target))
+          : d.firstWallTick >= 0 && m.tick - d.firstWallTick < 240
+            ? t.edge
+            : t.goal3
+        : d
+          ? cover && m.tick < 175
+            ? cover
+            : d.target > 0
+              ? t.flank.replace('{n}', String(d.target))
+              : m.tick < 240 && d.firstBlock < 0
+                ? t.goal2
+                : d.firstBlock >= 0
+                  ? t.blocked
+                  : t.goal2
+          : m.unlocked
+            ? t.shoot
+            : m.round > 1
+              ? t.other
+              : m.pads.some(Boolean)
+                ? t.wait
+                : t.goal,
   )
   setText(el('rewind'), cover || (d && m.round === 1 ? t.lure : '◀◀  ' + t.rewind))
   el('rewind').classList.toggle('lure', !!cover || (!!d && m.round === 1))
@@ -272,6 +294,7 @@ function refresh() {
   if (!menu.hidden) showMenu(m)
   if (ready) intro.draw(renderer, innerWidth / innerHeight)
   else {
+    const cover = coverMessage(m)
     const burst = m.timeline.nextBurst(m.tick, m.drone?.deaths)
     const note = burst
       ? t.burst
@@ -280,7 +303,14 @@ function refresh() {
       : m.round === 1 && m.tick < 300
         ? t.firstLoop
         : ''
-    setText(el('next'), m.drone && m.round === 1 && m.tick < 240 ? t.dodge : note)
+    setText(
+      el('next'),
+      m.walls.length && cover && m.tick < 175
+        ? cover
+        : m.drone && m.round === 1 && m.tick < 240
+          ? t.dodge
+          : note,
+    )
     setText(el('toggle'), 'T  ' + t.timeline + (folded ? ' ▴' : ' ▾'))
     chart(el('chart'), t, m.timeline.rows, {
       now: m.elapsedTicks,
@@ -321,7 +351,7 @@ menu.onclick = (e) => {
     refresh()
   }
   if (act === 'next') {
-    select(true)
+    select(mission.cross ? 'dead' : true)
     start()
   }
   if (act === 'change' && (!mission.paused || window.confirm(t.leave))) {

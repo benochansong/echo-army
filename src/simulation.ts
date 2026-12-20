@@ -1,3 +1,4 @@
+import { barriers, slide, type Wall } from './walls'
 export * from './rules'
 import {
   CORE,
@@ -19,11 +20,17 @@ import {
 import { invalid } from './rewrite'
 import { Timeline } from './timeline'
 
-import { Sentinel, config, intersect, weak } from './sentinel'
+import { Sentinel, config, intersect, weak, traceShot } from './sentinel'
 export function rayDistance(p: Pose) {
   return intersect(p, CORE, CORE_RADIUS)
 }
-function move(last: Pose, input: Input, fired: boolean, cross: boolean): Pose {
+function move(
+  last: Pose,
+  input: Input,
+  fired: boolean,
+  cross: boolean,
+  walls: readonly Wall[],
+): Pose {
   const center = cross ? { x: 0, z: 0 } : CORE
   const radius = cross ? config.soldier : 0.35
   const stride = 5 / HZ / (Math.hypot(input.x, input.z) || 1)
@@ -37,6 +44,7 @@ function move(last: Pose, input: Input, fired: boolean, cross: boolean): Pose {
     x = center.x + ((x - center.x) * clearance) / d
     z = center.z + ((z - center.z) * clearance) / d
   }
+  if (walls.length) ({ x, z } = slide(walls, last, { x, z }, radius))
   const ax = input.aim ? input.aim.x - x : 0
   const az = input.aim ? input.aim.z - z : 0
   const len = Math.hypot(ax, az)
@@ -51,6 +59,7 @@ function move(last: Pose, input: Input, fired: boolean, cross: boolean): Pose {
 
 export class Mission {
   endReason?: 'DEATH' | 'TIMEOUT' | 'VICTORY'
+  walls: readonly Wall[] = []
   cross = false
   drone?: Sentinel
   phase: Phase = 'ready'
@@ -91,6 +100,7 @@ export class Mission {
     const session = new Mission(emit)
     session.slot = slot
     session.cross = this.cross
+    session.walls = this.walls
     session.tapes = this.tapes.filter((_, i) => i !== slot - 1)
     session.previousTime = now
     session.beginRound()
@@ -108,7 +118,7 @@ export class Mission {
   }
 
   replace(slot: number, candidate: Recording, now: number) {
-    if (!this.canEdit(slot) || invalid(candidate, this.cross)) return false
+    if (!this.canEdit(slot) || invalid(candidate, this.cross, this.walls)) return false
     const frozen =
       Object.isFrozen(candidate) && candidate.every((p) => Object.isFrozen(p))
         ? candidate
@@ -151,8 +161,9 @@ export class Mission {
     return this.current
   }
 
-  start(now = 0, cross = this.cross) {
-    this.cross = cross
+  start(now = 0, mode: boolean | 'dead' = this.walls.length ? 'dead' : this.cross) {
+    this.cross = !!mode
+    this.walls = mode === 'dead' ? barriers : []
     this.slot = this.prepLeft = 0
     this.backup = undefined
     this.tapes = []
@@ -167,7 +178,7 @@ export class Mission {
     this.round = this.tapes.length + (this.slot ? 2 : 1)
     this.tick = this.rewindLeft = this.nextShot = 0
     this.endReason = undefined
-    this.drone = this.cross ? new Sentinel(this.round, !!this.slot) : undefined
+    this.drone = this.cross ? new Sentinel(this.round, !!this.slot, this.walls) : undefined
     this.hp = this.cross ? config.hp : 100
     this.damage = { player: 0, echoes: 0 }
     this.pads = [false, false]
@@ -214,14 +225,15 @@ export class Mission {
       i,
       p,
       id: i ? this.timeline.rows[i].id : this.slot,
-      distance: p.fired ? intersect(p) : null,
+      ...(p.fired ? traceShot(p, this.walls) : { distance: null, wall: null }),
     }))
     d.track(this.tick, actors)
     this.timeline.record(this.tick, false)
     // Fixed attribution order matches Twin Lock: controlled soldier first, then ascending echo ID.
-    actors.forEach(({ p, id, distance, i }) => {
+    actors.forEach(({ p, id, distance, i, wall }) => {
       if (!p.fired) return
-      const hit = distance === null ? 'miss' : weak(d.angle, p) ? 'weak' : 'armor'
+      if (wall && i === 0 && d.firstWallTick < 0) d.firstWallTick = this.tick
+      const hit = wall ? 'wall' : distance === null ? 'miss' : weak(d.angle, p) ? 'weak' : 'armor'
       if (hit === 'armor' && d.firstBlock < 0) d.firstBlock = this.tick
       const damage = !this.slot && hit === 'weak' ? Math.min(this.hp, 10) : 0
       this.hp -= damage
@@ -231,11 +243,15 @@ export class Mission {
       this.timeline.rows[i].actual.push({
         round: this.round,
         actor: id,
+        wall: wall ?? undefined,
         tick: this.tick,
         result,
         damage,
       })
-      this.emit({ type: 'shot', shot: { actor: i, origin: p, distance: distance ?? 36, hit } })
+      this.emit({
+        type: 'shot',
+        shot: { actor: i, origin: p, distance: wall?.distance ?? distance ?? 36, hit },
+      })
     })
     d.finish(this.tick, this.hp, actors, this.emit)
     for (const { id, i } of actors) {
@@ -254,7 +270,7 @@ export class Mission {
 
     const fired = input.fire && this.tick >= this.nextShot
     if (fired) this.nextShot = this.tick + 12
-    const player = move(this.actors[0], input, fired, this.cross)
+    const player = move(this.actors[0], input, fired, this.cross, this.walls)
     this.current.push(player)
     // Keep slot indices stable. Array iteration skips inactive slots.
     this.actors = new Array<Pose>(this.tapes.length + 1)
