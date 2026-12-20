@@ -1,0 +1,167 @@
+#lang {
+  text-transform: none;
+}
+@media (max-height: 610px), (max-width: 959px) {
+  #home main {
+    transform: translateY(-50%) scale(0.75);
+    transform-origin: left center;
+    left: 4vw;
+    top: 48%;
+  }
+  #home #missions,
+  #home #goal,
+  #home #guide {
+    max-width: 54vw;
+  }
+  #home footer {
+    left: 4vw;
+    bottom: 4vh;
+    transform: scale(0.8);
+    transform-origin: left bottom;
+  }
+  #home #library {
+    bottom: 15vh;
+    max-height: 47vh;
+    overflow: auto;
+    max-width: 37vw;
+  }
+  #modeSwitch {
+    top: 14vh;
+  }
+  #options {
+    bottom: 3vh;
+  }
+  nav button,
+  #options,
+  #library button,
+  #modeSwitch button {
+    min-height: 26px;
+    height: 30px;
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  nav {
+    top: 9px;
+  }
+  #menu > article,
+  #prefs,
+  #locker {
+    max-height: 85vh;
+    overflow: auto;
+    padding: 14px;
+  }
+  #menu {
+    padding-top: 40px;
+  }
+  .lgHead {
+    height: 44px;
+  }
+  #legion .lgHead strong,
+  #legion #lgTime,
+  #legion #lgNext {
+    font-size: 12px;
+  }
+  #legion button {
+    font-size: 10px;
+    padding: 2px 6px;
+    min-height: 23px;
+  }
+  #legion #lgAlert {
+    top: 73px;
+    font-size: 11px;
+  }
+  #legion .lgFoot {
+    padding: 4px 2vw;
+    font-size: 11px;
+  }
+  #legion #lgTimeline {
+    height: 46px;
+  }
+  #legion:has(#lgMeters .hot) #lgTimeline {
+    height: 87px;
+  }
+  #legion article,
+  #lgPaused {
+    max-height: 76vh;
+    padding: 12px;
+  }
+  #notes {
+    font-size: 10px;
+  }
+  #notes #next {
+    display: none;
+  }
+  #commitState.error {
+    max-width: 180px;
+    font-size: 10px;
+  }
+}
+@media (max-height: 405px), (max-width: 700px) {
+  #home main {
+    transform: translateY(-50%) scale(0.6);
+  }
+  #home #missions,
+  #home #goal,
+  #home #guide {
+    max-width: 65vw;
+  }
+  #home footer {
+    transform: scale(0.66);
+  }
+  #home #library {
+    bottom: 16vh;
+  }
+  #home #library small {
+    display: none;
+  }
+  #legion .lgHead strong {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .playing nav {
+    right: 9px;
+    gap: 3px;
+  }
+  .playing nav button {
+    font-size: 10px;
+    padding: 0 5px;
+    min-width: 28px;
+  }
+  #game #core {
+    right: 160px;
+    transform: scale(0.8);
+    transform-origin: right center;
+  }
+  #game #time {
+    left: 38%;
+  }
+  #game #counts {
+    gap: 8px;
+    font-size: 20px;
+  }
+  #game #counts i {
+    display: none;
+  }
+  #game #time strong {
+    font-size: 27px;
+  }
+  #game header small {
+    font-size: 9px;
+  }
+  #game #notes {
+    flex-wrap: wrap;
+  }
+  #menu .buttons {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 710px) {
+  #game #core {
+    transform: scale(0.65);
+    right: 146px;
+  }
+  #game #time {
+    left: 32%;
+  }
+}

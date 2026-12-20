@@ -101,3 +101,19 @@ it('rejects truncated, incompatible, out of range and dangling records', () => {
     expect(() => decode(JSON.stringify(b))).toThrow()
   }
 })
+
+it('v1 manual preferences survive without auto and reject future formats', () => {
+  const m = new Mission()
+  m.start(0, false)
+  const data = backup(m)
+  data.catalog.settings = {
+    quality: 2, muted: true, lang: 'ko', shake: false, reduced: true, selected: 0, volume: 0.3,
+  }
+  const destination = blank()
+  merge(destination, decode(JSON.stringify(data)), true, true)
+  expect(destination.settings).toEqual(data.catalog.settings)
+  const saved = JSON.stringify(destination)
+  data.catalog.format++
+  expect(() => merge(destination, decode(JSON.stringify(data)), true, true)).toThrow()
+  expect(JSON.stringify(destination)).toBe(saved)
+})

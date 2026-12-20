@@ -19,6 +19,7 @@ import * as T from 'three'
 import '@fontsource/barlow-condensed/latin-700.css'
 import './style.css'
 import './timeline.css'
+import './embed.css'
 import { Inspector, results } from './inspect'
 import { Editor } from './editor'
 import { chart, pick, mapView } from './chart'
@@ -601,7 +602,7 @@ function hud(m: Mission) {
                     ? t.other
                     : m.pads.some(Boolean)
                       ? t.wait
-                      : t.goal,
+                      : t.firstPad,
   )
   setText(
     el('rewind'),
@@ -809,7 +810,15 @@ menu.onpointermove = (e) => {
   if (canvas.id === 'scrub' && canvas.hasPointerCapture(e.pointerId))
     seek(pick(canvas, e.clientX, e.clientY).tick)
 }
+window.addEventListener(
+  'pointerdown',
+  () => {
+    if (window !== window.top && !document.hasFocus()) window.focus()
+  },
+  true,
+)
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && document.fullscreenElement) return
   if (prefs.open || locker.dialog.open) return
   if (player.active) return player.key(e)
   if (legion.active) return legion.key(e)
@@ -941,6 +950,8 @@ function loop(now: number) {
 }
 translate()
 resize()
+const launch = el('launch')
+if (!launch.dataset.failed) launch.style.display = 'none'
 if (measuring) profile = install(renderer, mission, legion, player, audio, arena, finale, refresh)
 else
   void locker.init().then(() => {

@@ -11,8 +11,10 @@ function campaign(fps: number, quality: number) {
     if (quality >= 0 && feed.accept(f)) events.push(f)
   })
   m.start(0, 'chronos')
-  for (let f = 1; f <= fps * 40 && m.active; f++) {
-    m.advance((f * 1000) / fps, () => {
+  let elapsed = 0
+  for (let f = 1; elapsed < 40000 && m.active; f++) {
+    elapsed = fps ? (f * 1000) / fps : elapsed + [9, 32, 7, 300, 80][f % 5]
+    m.advance(elapsed, () => {
       const i = [0, 2, 1][m.round - 1]
       return {
         x: m.tick < 72 ? i - 1 : 0,
@@ -37,7 +39,7 @@ function campaign(fps: number, quality: number) {
 }
 it('quality and elapsed frame size do not change any sample or combat outcome', () => {
   const ref = campaign(60, -1).state
-  for (const fps of [30, 60, 120])
+  for (const fps of [30, 60, 120, 0])
     for (const level of [-1, 0, 1, 2]) expect(campaign(fps, level).state).toBe(ref)
   settings.quality = 1
   settings.reduced = false

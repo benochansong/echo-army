@@ -138,7 +138,13 @@ it('50 independent tapes, isolated archive, score tie break and backup validatio
   const data: Backup = { app: 'ECHO_ARMY', catalog, films: [film], include: true }
   const restored = decode(await encode(data).text())
   const other = blank()
+  other.history.push({ ...score, id: 'b'.repeat(32), mode: 0, round: 2, ticks: 348 })
   merge(other, restored, true, true)
+  merge(other, restored, true, true)
+  expect(other.formations).toHaveLength(1)
+  expect(other.history).toHaveLength(3)
+  expect(other.index).toHaveLength(1)
+  expect(progress(other, 0).best?.ticks).toBe(348)
   expect(progress(other, 7).best?.impacts).toBe(2)
   expect(other.formations![0].slots[49].id).toBe('E10')
   expect(restored.films[0].lastTick).toBe(708)

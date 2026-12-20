@@ -5,9 +5,79 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#060c15" />
     <link rel="icon" href="./mark.svg" type="image/svg+xml" />
-    <title>ECHO ARMY — TWIN LOCK</title>
+    <title>ECHO ARMY</title>
+    <script>
+      window.addEventListener(
+        'error',
+        (e) => {
+          if (
+            !document.getElementById('launch') &&
+            (e.target instanceof HTMLScriptElement || e.target.rel === 'stylesheet')
+          )
+            window.addEventListener('DOMContentLoaded', () => startupFailure(false))
+        },
+        true,
+      )
+    </script>
   </head>
   <body>
+    <div
+      id="launch"
+      role="status"
+      style="
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: #060c15;
+        color: #eefbff;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        font: 16px/1.6 system-ui;
+        padding: 1rem;
+      "
+    >
+      <strong style="color: #43f6e4; letter-spacing: 0.24em">ECHO ARMY</strong>
+      <p>Loading game files…<br />게임 파일을 불러오고 있습니다.</p>
+      <button
+        hidden
+        style="background: #43f6e4; color: #081624; padding: 12px"
+        onclick="location.reload()"
+      >
+        Retry / 다시 시도
+      </button>
+    </div>
+    <script>
+      const launchPanel = document.getElementById('launch')
+      function startupFailure(graphics) {
+        launchPanel.dataset.failed = 'true'
+        launchPanel.style.display = 'grid'
+        launchPanel.querySelector('p').innerHTML = graphics
+          ? 'WebGL 2 unavailable. Enable hardware acceleration and retry.<br>WebGL 2를 사용할 수 없습니다. 하드웨어 가속을 확인하고 다시 시도하세요.'
+          : 'Game files failed to load. Check your connection and retry.<br>게임 파일을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.'
+        launchPanel.querySelector('button').hidden = false
+      }
+      window.addEventListener(
+        'error',
+        (e) => {
+          if (
+            e.target instanceof HTMLScriptElement ||
+            (e.target instanceof HTMLLinkElement && e.target.rel === 'stylesheet') ||
+            (e instanceof ErrorEvent && launchPanel.style.display !== 'none')
+          )
+            startupFailure(/WebGL/i.test(e.message || ''))
+        },
+        true,
+      )
+      document.addEventListener(
+        'webglcontextlost',
+        () => {
+          window.dispatchEvent(new Event('blur'))
+          startupFailure(true)
+        },
+        true,
+      )
+    </script>
     <div id="app"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>

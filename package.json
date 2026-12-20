@@ -8,6 +8,9 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "release": "pnpm build && node tools/verify.mjs --build",
+    "verify:release": "node tools/verify.mjs",
+    "serve:release": "node tools/verify.mjs --serve",
     "measure": "vite build --mode measure --outDir .tmp/measure && node tools/measure.mjs",
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
