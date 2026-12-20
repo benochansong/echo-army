@@ -1,3 +1,4 @@
+import { quality } from './feedback'
 import { settings } from './feedback'
 import * as T from 'three'
 import { box, group, cylinder } from './model'
@@ -196,13 +197,14 @@ export function chronosModel(scene: T.Scene) {
       const blink = b.lockedShot && i !== 1 && !m.actors.some((p) => onBattery(p) === i)
       power.color.setHex(active ? 0xffd54d : blink ? 0x5dfff0 : 0x859bb9)
       rim.color.setHex(
-        down ? 0x48566d : open ? 0x61fff2 : b.rebuilding ? 0xffcd58 : i === 1 ? 0x6aafff : 0xff5940,
+        down ? 0x48566d : open ? 0xffab43 : b.rebuilding ? 0xffcd58 : i === 1 ? 0x6aafff : 0xff5940,
       )
-      gem.material.emissive.copy(rim.color).multiplyScalar(down ? 0.08 : 0.66)
-      gem.rotation.y = settings.reduced
-        ? 0
-        : (b.phaseTick === undefined ? t : 2 * b.phaseTick - t) * 0.045
-      extra.visible = i === 1 && b.stage === 2
+      gem.material.emissive
+        .copy(rim.color)
+        .multiplyScalar(down ? 0.04 : open ? 0.86 : i === 1 ? 0.22 : 0.49)
+      gem.rotation.y =
+        settings.reduced || down ? 0 : (b.phaseTick === undefined ? t : 2 * b.phaseTick - t) * 0.045
+      extra.visible = i === 1 && b.open
       lock.rotation.z = settings.reduced ? 0 : t * 0.025 * (i === 2 ? -1 : 1)
       face.position.y = a.height + face.position.z - (down && i !== 1 ? 0.87 : 0)
       const fade = settings.reduced ? ramp(progress, 0, 0.38) : ramp(progress, 0.08, 0.45)
@@ -213,7 +215,10 @@ export function chronosModel(scene: T.Scene) {
         rim.color.setHex(0xffcf79)
         gem.material.emissive.copy(rim.color).multiplyScalar(1 - collapse)
       } else if (i !== 1) rim.color.multiplyScalar(1 - fade)
-      cracks.forEach((branch, k) => (branch.visible = k < (c.core - b.hp[1]) / c.shot))
+      cracks.forEach(
+        (branch, k) =>
+          (branch.visible = (b.open || b.winTick !== undefined) && k < (c.core - b.hp[1]) / c.shot),
+      )
 
       const upcoming = schedule.find((e) => e.i === i && t >= e.start && t < e.tick)
       const shock = b.attacks.some((e) => e.i === i && !e.canceled && t - e.tick < 9)
@@ -282,7 +287,7 @@ export function chronosModel(scene: T.Scene) {
           time > 0 &&
           height > 0 &&
           progress < 2.1 &&
-          k < [16, 40, 72][settings.quality]
+          k < [16, 40, 72][quality()]
         if (!piece.visible) return
         count++
         const distance = speed * (1 - Math.exp(-time * 1.4))

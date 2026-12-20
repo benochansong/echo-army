@@ -97,8 +97,18 @@ export function floor(scene: T.Scene) {
     gold = flat(0xffb54b),
     dim = flat(0x246381)
   const map = glowMap()
+  const trim = new T.Group()
+  const patch = new T.PlaneGeometry(4, 2.6)
+  const bloom = new T.MeshBasicMaterial({
+    map,
+    color: 0x0f90f9,
+    blending: T.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.28,
+  })
   for (let s = 0; s < 4; s++) {
-    const side = group(scene)
+    const side = group(trim)
     side.rotation.y = (Math.PI * s) / 2
     box(side, dark, 24.6, 0.8, 0.45, 0, -0.28, -12.22)
     box(side, dim, 24, 0.045, 0.062, 0, 0.13, -12)
@@ -111,17 +121,7 @@ export function floor(scene: T.Scene) {
         box(side, gold, 0.11, 0.04, 0.4, x + dir * 1.56, 0.224, -12.58)
       }
       box(side, bar, 1.88, 0.04, 0.13, x, 0.25, -12.32)
-      const glow = new T.Mesh(
-        new T.PlaneGeometry(4, 2.6),
-        new T.MeshBasicMaterial({
-          map,
-          color: 0x0f90f9,
-          blending: T.AdditiveBlending,
-          transparent: true,
-          depthWrite: false,
-          opacity: 0.44,
-        }),
-      )
+      const glow = new T.Mesh(patch, bloom)
       glow.rotation.x = -Math.PI / 2
       glow.position.set(x, 0.29, -12.23)
       side.add(glow)
@@ -143,5 +143,23 @@ export function floor(scene: T.Scene) {
         }
       }
     }
+  }
+
+  // Only the fixed perimeter is batched. Moving gates and cover remain independent.
+  trim.updateMatrixWorld(true)
+  const groups = new Map<string, T.Mesh[]>()
+  trim.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return
+    const k = o.geometry.uuid + o.material.uuid
+    const batch = groups.get(k) ?? []
+    batch.push(o)
+    groups.set(k, batch)
+  })
+  for (const batch of groups.values()) {
+    const { geometry, material } = batch[0]
+    const mesh = new T.InstancedMesh(geometry, material, batch.length)
+    batch.forEach((m, i) => mesh.setMatrixAt(i, m.matrixWorld))
+    mesh.computeBoundingSphere()
+    scene.add(mesh)
   }
 }

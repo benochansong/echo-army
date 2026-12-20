@@ -284,14 +284,17 @@ export class Player {
               : undefined
         const pan =
           p && this.camera
-            ? T.MathUtils.clamp(new T.Vector3(p.x, 1, p.z).project(this.camera).x, -1, 1)
+            ? T.MathUtils.clamp(this.stereo.set(p.x, 1, p.z).project(this.camera).x, -1, 1)
             : undefined
         this.audio.play(
           e.type === 'won' && c.film.missionId === 'chronos' ? { type: 'finish' } : e,
           pan,
           c.film.missionId === 'legion' && e.type === 'shot' && e.shot.actor
-            ? 'g' + c.film.plan.slots[e.shot.actor - 1].g
+            ? e.tick + 'g' + c.film.plan.slots[e.shot.actor - 1].g
             : undefined,
+          c.film.missionId === 'legion' && e.type === 'shot' && e.shot.actor
+            ? this.audio.volleySize(c.film.frames[e.tick].events, c.film.plan.size, e.shot.actor)
+            : 1,
         )
       },
       (kind) => {
@@ -308,6 +311,7 @@ export class Player {
       this.refresh()
     } else this.draw()
   }
+  private stereo = new T.Vector3()
   private camera?: T.Camera
   private draw() {
     const c = this.c
@@ -396,7 +400,9 @@ export class Player {
       c.rate +
       '×'
     this.node('gap').textContent = c.stage === 'gap' ? t.rewind : ''
-    this.node('playFilm').textContent = c.playing ? 'Ⅱ ' + t.pause : '▶ ' + t.cin.play
+    const play = this.node('playFilm'),
+      label = c.playing ? 'Ⅱ ' + t.pause : '▶ ' + t.cin.play
+    if (play.textContent !== label) play.textContent = label
     this.node('skipFilm').hidden = c.stage !== 'finale'
     ;(this.node('filmTime') as HTMLInputElement).value = String(c.tick)
   }

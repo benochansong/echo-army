@@ -1,7 +1,10 @@
+import { adaptive } from './adaptive'
 import type { Mode, Signal, Shot } from './rules'
 import type { Wall } from './walls'
 
-export const settings = { quality: 1, shake: true, reduced: false }
+export const quality = () =>
+  Math.max(0, settings.quality - (settings.auto ? Math.min(2, adaptive.level) : 0))
+export const settings = { auto: false, quality: 1, shake: true, reduced: false }
 export const limits = [96, 240, 480]
 export type Fact = Signal &
   Readonly<{

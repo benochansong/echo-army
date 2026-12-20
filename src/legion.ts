@@ -89,6 +89,27 @@ export function roster(f: Formation) {
   const map = new Map(f.sources.map((s) => [s.id, s.poses]))
   return f.slots.map((s) => map.get(assignment(f, s))!)
 }
+// Resolve source indices once. Sharing never changes the stable per-slot damage order.
+export class Samples {
+  private indices: number[]
+  private sources: Recording[]
+  private poses: Pose[] = []
+  private last = -1
+  constructor(paths: Recording[]) {
+    this.sources = [...new Set(paths)]
+    this.indices = paths.map((r) => this.sources.indexOf(r))
+  }
+  read(t: number) {
+    if (this.last !== t) {
+      for (let i = 0; i < this.sources.length; i++) this.poses[i] = this.sources[i][t]
+      this.last = t
+    }
+    return this
+  }
+  at(i: number) {
+    return this.poses[this.indices[i]]
+  }
+}
 export function deployed(f: Formation) {
   const ids = new Set(f.slots.map((s) => assignment(f, s)))
   return freeze({
@@ -176,6 +197,7 @@ export class Sortie {
   readonly id = uid()
   readonly plan: Formation
   readonly paths: Recording[]
+  private samples: Samples
   readonly pilot = new Soldier()
   readonly frames: State[] = []
   readonly markers: Event[] = []
@@ -191,6 +213,7 @@ export class Sortie {
   constructor(plan: Formation) {
     this.plan = deployed(plan)
     this.paths = roster(this.plan)
+    this.samples = new Samples(this.paths)
     this.towers = Array(5).fill(armor(plan.size))
   }
   step(input: Input) {
@@ -278,8 +301,9 @@ export class Sortie {
         }
       }
       if (p.fired) fire(p, 0, -1)
+      this.samples.read(t)
       for (let i = 0; i < this.paths.length; i++) {
-        const raw = this.paths[i][t],
+        const raw = this.samples.at(i),
           s = this.plan.slots[i]
         if (raw.fired) fire(position(raw, s), i + 1, s.g)
       }

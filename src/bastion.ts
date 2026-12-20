@@ -6,6 +6,7 @@ import {
   final,
   commander,
   roster,
+  Samples,
   windowAt,
   type Formation,
   type State,
@@ -13,7 +14,7 @@ import {
 } from './legion'
 import type { Recording, Pose } from './rules'
 import type { Orbit } from './replayScene'
-import { settings } from './feedback'
+import { settings, quality, limits } from './feedback'
 const gold = 0xffdb50,
   red = 0xff4650,
   cyan = 0x5efbff,
@@ -56,8 +57,12 @@ class Batch {
     m.setColorAt(i, color.setHex(tint))
   }
   flush() {
-    this.mesh.instanceMatrix.needsUpdate = true
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+    for (const attr of [this.mesh.instanceMatrix, this.mesh.instanceColor]) {
+      if (!attr || !this.mesh.count) continue
+      attr.clearUpdateRanges()
+      attr.addUpdateRange(0, this.mesh.count * attr.itemSize)
+      attr.needsUpdate = true
+    }
   }
 }
 function deck() {
@@ -125,6 +130,8 @@ export class Bastion {
   private vec = new T.Vector3()
   private plan?: Formation
   private paths: Recording[] = []
+  private current = new Samples([])
+  private previous = new Samples([])
   particles = 0
   constructor() {
     this.sun.position.set(-8, 24, 9)
@@ -153,6 +160,8 @@ export class Bastion {
     if (f !== this.plan) {
       this.plan = f
       this.paths = f ? roster(f) : []
+      this.current = new Samples(this.paths)
+      this.previous = new Samples(this.paths)
     }
   }
   private unit(
@@ -204,19 +213,21 @@ export class Bastion {
     part(0, 1.37, 0, 0.5, 0.44, 0.46, tint)
     part(0, 1.36, 0.228, 0.48, 0.24, 0.06, ink)
     part(0, 1.37, 0.266, 0.34, 0.072, 0.03, i < 0 ? gold : cyan, 0, true)
-    part(0.2, 1.04, 0.61, 0.155, 0.18, 0.82, ink)
-    part(0.2, 1.14, 0.75, 0.07, 0.042, 0.46, i < 0 ? gold : tint, 0, true)
+    part(-0.33, 1.175, 0, 0.175, 0.025, 0.19, i < 0 ? gold : selected ? 0xffffff : ink, 0, true)
+    const recoil = p.fired && !settings.reduced ? 0.14 : 0
+    part(0.2, 1.04, 0.61 - recoil, 0.155, 0.18, 0.82, ink)
+    part(0.2, 1.14, 0.75 - recoil, 0.07, 0.042, 0.46, i < 0 ? gold : tint, 0, true)
     if (i < 0) {
       this.hoops.add(x, 0.09, z, 0.63, 0.63, 0.63, gold, 0, Math.PI / 2)
       this.gems.add(x, 2.21, z, 0.49, 0.69, 0.4, gold, 0, Math.PI)
-    } else if (walking && !settings.reduced && settings.quality)
+    } else if (walking && !settings.reduced && quality())
       this.lights.add(x, 0.12, z + 0.42, 0.19, 0.025, 0.58, tint)
   }
   private tower(x: number, hp: number, max: number, t: number, focus: boolean, drop: number) {
     const z = R.towerZ,
       open = windowAt(t) >= 0,
       ratio = hp / max
-    const light = focus ? gold : !hp ? 0x2b5462 : open ? 0xff5e37 : 0x57bbff
+    const light = !hp ? 0x2b5462 : focus ? gold : open ? 0xff5e37 : 0x57bbff
     this.drums.add(x, 0.16, z, 6.55, 0.32, 6.55, ink)
     this.hoops.add(x, 0.34, z, 3.14, 3.14, 3.14, light, 0, Math.PI / 2)
     const y = 1.55 - drop
@@ -308,12 +319,13 @@ export class Bastion {
       for (const x of [-0.5, 0.5]) this.lights.add(x, 0.06, 5, 0.05, 0.06, 10, gold)
       this.lights.add(0, 0.06, 10, 1, 0.05, 0.06, gold)
     }
+    this.current.read(t)
+    this.previous.read(t - 1)
     if (f)
       for (let i = 0; i < f.size; i++) {
         const s = f.slots[i],
-          raw = this.paths[i],
-          p = raw[t],
-          last = raw[t - 1]
+          p = this.current.at(i),
+          last = this.previous.at(i)
         this.unit(
           p,
           p.x + s.x,
@@ -328,7 +340,8 @@ export class Bastion {
       prev = frames[t - 1]?.p
     this.unit(p, p.x, p.z, -1, !!prev && (prev.z !== p.z || prev.x !== p.x), t)
     this.particles = 0
-    for (let age = 0; age < 9; age++) {
+    const q = quality()
+    for (let age = 0; age < 5 + 2 * q; age++) {
       const sample = frames[t - age]
       if (!sample) break
       if (sample.laser !== undefined)
@@ -338,13 +351,19 @@ export class Bastion {
         const h = e.shot,
           o = h.origin,
           point = h.point!,
-          c = !h.actor ? gold : h.actor === follow ? 0xffffff : cyan
-        if (age < 4) {
+          c = !h.actor
+            ? gold
+            : h.actor === follow
+              ? 0xffffff
+              : f?.slots[h.actor - 1].g === selected
+                ? cyan
+                : 0x44a3ad
+        if (age < (!h.actor || h.actor === follow ? 4 : 2)) {
           this.lights.add(
             (point.x + o.x) / 2,
             1.06,
             (point.z + o.z) / 2,
-            0.045,
+            h.actor ? 0.033 : 0.105,
             0.04,
             h.distance,
             c,
@@ -353,7 +372,7 @@ export class Bastion {
           this.lights.add(o.x + o.dx, 1.06, o.z + o.dz, 0.2, 0.17, 0.2, c)
         }
         if (h.damage && !settings.reduced) {
-          for (let k = 0; k <= settings.quality; k++) {
+          for (let k = 0; k <= q && this.particles < limits[q]; k++) {
             const theta = h.actor * 2.4 + k * 4
             this.lights.add(
               point.x + Math.sin(theta) * age * 0.14,
@@ -374,7 +393,10 @@ export class Bastion {
     if (a?.warning) {
       const x = a.warning.x
       for (const k of [-1, 1]) this.lights.add(x + k * R.beam, 0.16, 0, 0.1, 0.07, 28, red)
-      for (let j = -13; j <= 13; j += 2) this.lights.add(x, 0.18, j, 2.36, 0.04, 0.37, 0xfd3b42)
+      for (let j = -13; j <= 13; j += 2)
+        this.lights.add(x, 0.18, j, 2.36, 0.04, 0.37, 0xfd3b42, 0.36)
+      for (const k of [-1, 1])
+        this.lights.add(x + k * 0.51, 1.85, 1, 1.34, 0.065, 0.22, 0xffd9cf, k * 0.61)
     }
     for (const b of this.batches) b.flush()
     renderer.render(this.scene, cam)

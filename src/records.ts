@@ -17,6 +17,7 @@ export type Preferences = {
   lang: Lang
   muted: boolean
   volume: number
+  auto?: boolean
   quality: number
   reduced: boolean
   shake: boolean
@@ -247,6 +248,7 @@ export function validateCatalog(c: Catalog) {
   if (s)
     check(
       ['ko', 'en'].includes(s.lang) &&
+        (s.auto === undefined || typeof s.auto === 'boolean') &&
         [s.shake, s.reduced, s.muted].every((v) => typeof v === 'boolean') &&
         Number.isFinite(s.volume) &&
         s.volume >= 0 &&

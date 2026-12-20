@@ -1,3 +1,5 @@
+import { drive, meter } from './profile'
+const measuring = import.meta.env.MODE === 'measure'
 import type * as T from 'three'
 import { bastion } from './bastion'
 import {
@@ -210,6 +212,7 @@ export class Legion {
     private korean: () => boolean,
     private back: () => void,
     private watch: (film: BattleFilm) => void,
+    private options: () => void,
   ) {
     this.stage.id = 'legion'
     this.stage.hidden = true
@@ -269,6 +272,7 @@ export class Legion {
     this.clear()
     this.audio.clear()
     this.phase = p
+    if (p === 'fight') this.audio.play({ type: 'round' })
     this.paused = false
     this.proposal = undefined
     this.group = -1
@@ -276,6 +280,7 @@ export class Legion {
     if (!this.active) this.stage.replaceChildren()
     document.body.classList.toggle('legion', this.active)
     if (!this.active) {
+      this.renderer.domElement.classList.remove('aiming')
       bastion.setPlan()
       this.movie = undefined
       this.battle = undefined
@@ -320,6 +325,7 @@ export class Legion {
     if (id === 'Train') this.go('train')
     if (id === 'Cancel') this.go('plan')
     if (id === 'Launch' && f) this.go('fight')
+    if (id === 'Settings') this.options()
     if (id === 'Pause') this.pause(!this.paused)
     if (id === 'Edit') this.go('plan')
     if (id === 'Clear' && confirm(l.erase)) {
@@ -605,6 +611,7 @@ export class Legion {
       if (this.paused)
         html +=
           '<div id="lgPaused">' +
+          btn('Settings', '⚙') +
           (this.phase === 'fight'
             ? l.select + btn('Edit', l.edit) + btn('Launch', l.retry)
             : l.training) +
@@ -612,6 +619,7 @@ export class Legion {
           '</div>'
     }
     this.stage.innerHTML = html
+    this.renderer.domElement.classList.toggle('aiming', this.playing && !this.paused)
     if (el('lgTarget')) el<HTMLSelectElement>('lgTarget').value = this.target
     if (el('lgSource')) el<HTMLSelectElement>('lgSource').value = String(this.choice)
     if (el('lgContinue')) el('lgContinue').onclick = () => this.pause(false)
@@ -647,6 +655,7 @@ export class Legion {
   }
 
   private tickInput() {
+    if (measuring) return drive(this.battle!.tick)
     const m = this.mouse,
       k = this.keys
     const aim = m
@@ -668,13 +677,18 @@ export class Legion {
     return input
   }
   private sounds(events: Event[]) {
-    for (const e of events) if (e.type !== 'shot') this.audio.play(e)
+    if (!events.length) return
+    this.audio.frame()
+    for (const e of events)
+      if (e.type !== 'shot')
+        this.audio.play(e, e.type === 'break' ? (e.part - 2) * 0.36 : undefined)
     for (const e of events)
       if (e.type === 'shot')
         this.audio.play(
           e,
           e.shot.origin.x / 22,
           e.shot.actor ? 'g' + Math.floor(((e.shot.actor - 1) * 5) / this.size) : undefined,
+          e.shot.actor ? this.audio.volleySize(events, this.size, e.shot.actor) : 1,
         )
   }
   private advance(now: number) {
@@ -733,7 +747,7 @@ export class Legion {
           this.movie = b.film()
           this.finished = now
           this.ended = false
-          void this.db.sortie(this.movie)
+          if (!measuring) void this.db.sortie(this.movie)
           this.go('result')
           this.audio.play({ type: b.end === 'VICTORY' ? 'won' : 'lost' })
           return false
@@ -796,6 +810,9 @@ export class Legion {
       train = this.phase === 'train',
       w = windowAt(t),
       max = armor(this.size)
+    const write = (node: Element, value: string) => {
+      if (node.textContent !== value) node.textContent = value
+    }
     el('lgTime').textContent =
       this.prep && train ? l.count + ' ' + Math.ceil(this.prep / HZ) : sec(t) + ' / 15s'
     const next = R.windows.find((v) => t < v[1])
@@ -804,18 +821,21 @@ export class Legion {
         ? l.training
         : l.core
       : (w >= 0 ? l.volley : l.break) + ' · ' + sec(next[w >= 0 ? 1 : 0] - t)
-    el('lgAlert').textContent = a?.warning
-      ? '⚠ ' + l.warn + ' ' + sec(a.warning.at - t)
-      : train
-        ? l.guide
-        : t >= final
-          ? l.core
-          : l.brief
+    write(
+      el('lgAlert'),
+      a?.warning
+        ? '⚠ ' + l.warn + ' ' + sec(a.warning.at - t)
+        : train
+          ? l.guide
+          : t >= final
+            ? l.core
+            : l.brief,
+    )
     el('lgAlert').classList.toggle('danger', !!a?.warning)
     for (let i = 0; i < 5; i++) {
       const node = el('lgGroup' + i),
         hp = a?.towers[i] ?? max
-      node.querySelector('span')!.textContent = (hp || '✓') + ' / ' + max
+      write(node.querySelector('span')!, (hp || '✓') + ' / ' + max)
       node.style.setProperty('--hp', (100 * hp) / max + '%')
       node.classList.toggle('hot', this.group === i)
     }
@@ -841,33 +861,39 @@ export class Legion {
             : l[e.result]
           : l.legend)
     }
-    el('lgHealth').textContent = train
-      ? l.lane
-      : l.health +
-        ' HP ' +
-        (a?.hp ?? 100) +
-        '　◈ ' +
-        (a?.core ?? 100) +
-        '　' +
-        (info || l.inspect + ' · ' + l.legend)
+    write(
+      el('lgHealth'),
+      train
+        ? l.lane
+        : l.health +
+            ' HP ' +
+            (a?.hp ?? 100) +
+            '　◈ ' +
+            (a?.core ?? 100) +
+            '　' +
+            (info || l.inspect + ' · ' + l.legend),
+    )
     this.chart(frames, t)
     const tags = el('lgTags').children
     for (let i = 0; i < tags.length; i++) {
       const node = tags[i] as HTMLElement,
         index = (g * this.size) / 5 + i - 1,
         s = this.plan?.slots[index]
-      node.hidden = i > 0 && (train || g < 0 || i > this.size / 5)
+      const hide = i > 0 && (train || g < 0 || i > this.size / 5)
+      if (node.hidden !== hide) node.hidden = hide
       if (node.hidden) continue
       const p = i ? this.battle!.paths[index][t] : (a?.p ?? (train ? START : { x: 0, z: 12 }))
       const v = bastion.project(p.x + (i ? s!.x : 0), p.z + (i ? s!.z : 0), i ? 1.85 : 2.52)
       node.style.left = ((v.x + 1) * this.width) / 2 + 'px'
       node.style.top = this.top + ((1 - v.y) * this.height) / 2 + 'px'
-      node.textContent = i ? s!.id : '▼'
+      write(node, i ? s!.id : '▼')
     }
   }
   frame(now: number) {
     this.audio.frame()
+    const before = measuring ? performance.now() : 0
     this.advance(now)
+    if (measuring) meter.cpu = performance.now() - before
     if (!this.active) return
     const drill = this.phase === 'train',
       plan = this.phase === 'plan',

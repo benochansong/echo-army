@@ -1,9 +1,37 @@
 import type { Signal } from './simulation'
 
 export class Sound {
+  missed = 0
+  private analyser?: AnalyserNode
+  private samples = new Float32Array(import.meta.env.MODE === 'measure' ? 8192 : 0)
+  peak() {
+    if (!this.analyser) return 0
+    this.analyser.getFloatTimeDomainData(this.samples)
+    let v = 0
+    for (let i = 0; i < this.samples.length; i++) v = Math.max(v, Math.abs(this.samples[i]))
+    return v
+  }
   muted = false
   volume = 0.7
-  private voices = new Set<OscillatorNode>()
+  private voices = new Map<OscillatorNode, number>()
+  private echoes?: GainNode
+  private priority = 0
+  private duckUntil = 0
+  private started = 0
+  private counts = new Uint8Array(5)
+  private volley?: readonly Signal[]
+  private weight = 1
+  // Batch just the voices. All shot events remain in the replay.
+  volleySize(events: readonly Signal[], size: number, actor: number) {
+    if (this.volley !== events) {
+      this.volley = events
+      this.counts.fill(0)
+      for (const e of events)
+        if (e.type === 'shot' && e.shot.actor)
+          this.counts[Math.floor(((e.shot.actor - 1) * 5) / size)]++
+    }
+    return this.counts[Math.floor(((actor - 1) * 5) / size)]
+  }
   private grouped = new Set<string>()
   get active() {
     return this.voices.size
@@ -12,11 +40,17 @@ export class Sound {
     this.grouped.clear()
   }
   clear() {
-    for (const osc of this.voices) {
+    for (const osc of this.voices.keys()) {
       osc.disconnect()
       osc.stop()
     }
     this.voices.clear()
+    this.volley = undefined
+    if (this.echoes && this.ctx) {
+      this.duckUntil = 0
+      this.echoes.gain.cancelScheduledValues(this.ctx.currentTime)
+      this.echoes.gain.value = 1
+    }
     this.frame()
   }
   setVolume(value: number) {
@@ -31,6 +65,13 @@ export class Sound {
         this.ctx = new AudioContext()
         this.master = this.ctx.createGain()
         this.master.connect(this.ctx.destination)
+        this.echoes = this.ctx.createGain()
+        this.echoes.connect(this.master)
+        if (import.meta.env.MODE === 'measure') {
+          this.analyser = this.ctx.createAnalyser()
+          this.analyser.fftSize = 8192
+          this.master.connect(this.analyser)
+        }
       }
       this.master!.gain.value = this.muted ? 0 : this.volume * 0.5
       void this.ctx.resume().catch(() => {})
@@ -53,17 +94,32 @@ export class Sound {
     pan = 0,
   ) {
     if (!this.ctx || !this.master || this.muted || this.ctx.state !== 'running') return
-    if (this.voices.size >= 32) return
+    if (this.voices.size >= 24) {
+      let low = this.priority,
+        remove: OscillatorNode | undefined
+      for (const [o, v] of this.voices)
+        if (v < low) {
+          low = v
+          remove = o
+          if (!v) break
+        }
+      if (!remove) return
+      remove.disconnect()
+      remove.stop()
+      this.voices.delete(remove)
+    }
+    const bus = this.priority === 0 && this.echoes ? this.echoes : this.master
     const t = this.ctx.currentTime + delay,
       osc = this.ctx.createOscillator(),
       gain = this.ctx.createGain()
-    this.voices.add(osc)
+    this.voices.set(osc, this.priority)
+    this.started++
     let stereo: StereoPannerNode | undefined
     if (pan && this.ctx.createStereoPanner) {
       stereo = this.ctx.createStereoPanner()
       stereo.pan.value = pan
-      gain.connect(stereo).connect(this.master)
-    } else gain.connect(this.master)
+      gain.connect(stereo).connect(bus)
+    } else gain.connect(bus)
     osc.onended = () => {
       this.voices.delete(osc)
       osc.disconnect()
@@ -80,15 +136,46 @@ export class Sound {
     osc.start(t)
     osc.stop(t + duration)
   }
-  play(event: Signal, screenX?: number, squad?: string) {
+  play(event: Signal, screenX?: number, squad?: string, members = 1) {
     try {
+      const n = this.started
+      this.priority =
+        event.type === 'alarm' ||
+        event.type === 'warning' ||
+        event.type === 'break' ||
+        event.type === 'laser'
+          ? 2
+          : event.type === 'shot' && !event.shot.personal
+            ? 0
+            : 1
+      if (this.priority === 2 && this.echoes && this.ctx) {
+        const t = this.ctx.currentTime,
+          g = this.echoes.gain
+        if (t >= this.duckUntil) {
+          g.cancelScheduledValues(t)
+          g.setTargetAtTime(0.28, t, 0.006)
+          g.setTargetAtTime(1, t + 0.26, 0.105)
+          this.duckUntil = t + 0.18
+        }
+      }
+      this.weight = Math.min(1, Math.log2(Math.max(1, members)) / 3.4)
       this.mix(event, screenX, squad)
+      if (
+        import.meta.env.MODE === 'measure' &&
+        (event.type === 'warning' || event.type === 'alarm') &&
+        this.started === n
+      )
+        this.missed++
     } catch {
       /* Optional sound never owns combat state. */
     }
   }
   private mix(event: Signal, screenX?: number, squad?: string) {
     switch (event.type) {
+      case 'round':
+        this.priority = 0
+        this.tone(90, 50, 0.65, 'sine', 0, 0.05)
+        break
       case 'break':
         this.tone(
           1850,
@@ -96,7 +183,7 @@ export class Sound {
           0.22,
           'triangle',
           0,
-          0.26,
+          0.13,
           screenX ?? (event.part === 0 ? -0.68 : 0.68),
         )
         break
@@ -161,12 +248,12 @@ export class Sound {
         if (!this.grouped.has(key)) {
           this.grouped.add(key)
           this.tone(
-            s.personal ? 280 : 355,
+            s.personal ? 280 : 355 - 68 * this.weight + pan * 30,
             32,
             0.095,
             'sawtooth',
             0,
-            s.personal ? 0.125 : 0.041,
+            s.personal ? 0.125 : 0.028 + 0.012 * this.weight,
             pan,
           )
         }

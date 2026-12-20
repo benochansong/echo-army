@@ -1,5 +1,6 @@
 export const copy = {
   en: {
+    adaptive: 'Auto performance',
     replay: 'Replay',
     noFilm: 'No completed loop',
     cin: {
@@ -253,6 +254,7 @@ export const copy = {
     empty: 'Free',
   },
   ko: {
+    adaptive: '자동 성능 조절',
     replay: '리플레이',
     noFilm: '완료된 회차 없음',
     cin: {

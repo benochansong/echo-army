@@ -276,3 +276,19 @@ body.legion #commitState {
 #modeSwitch {
   z-index: 1;
 }
+#world.live,
+#world.aiming {
+  cursor:
+    url('./reticle.svg') 16 16,
+    crosshair;
+}
+#legion #lgTags i:first-child {
+  text-shadow:
+    0 1px 2px black,
+    0 0 4px black;
+  -webkit-text-stroke: 1px #2b2103;
+}
+#lgAlert.danger {
+  border-inline: 5px solid #ff5563;
+  background: repeating-linear-gradient(-45deg, #47121c 0 8px, #561725 8px 16px);
+}

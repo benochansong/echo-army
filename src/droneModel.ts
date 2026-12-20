@@ -120,7 +120,11 @@ export function droneModel(scene: T.Scene) {
       beam.position.set((f.x * length) / 2, 0.13, (f.z * length) / 2)
       beam.rotation.y = firing ? angle : d.angle
       beam.scale.set(firing ? 0.5 : 0.15, 1, length)
-      dots.forEach((dot) => (dot.visible = warning && dot.position.z + 0.22 <= length))
+      dots.forEach((dot) => {
+        dot.visible = warning && dot.position.z + 0.22 <= length
+        dot.rotation.y = 0.55
+        dot.scale.x = 4
+      })
     },
   }
 }

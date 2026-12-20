@@ -1,3 +1,4 @@
+import { quality } from './feedback'
 import { limits, settings } from './feedback'
 import { chronosModel } from './chronosModel'
 import { chrono } from './chronos'
@@ -235,14 +236,14 @@ function makeEffect(scene: T.Scene) {
       alive && shot?.hit !== 'miss' && shot?.hit !== 'shield'
         ? settings.reduced
           ? 1
-          : [3, 8, 14][settings.quality]
+          : [3, 8, 14][quality()]
         : 0
     sparks.forEach((p, i) => (p.visible = i < count))
     if (!alive || !shot) return
     const { origin: p, point: q, normal: n } = shot
     mat.opacity = 1 - age
     tracer.opacity = 1 - 0.12 * t
-    flash.material.opacity = settings.reduced ? 0.28 : 0.94
+    flash.material.opacity = settings.reduced ? 0.18 : shot.personal ? 0.82 : 0.51
     flare.material.opacity = settings.reduced ? 0.18 : 0.82
     splash.scale.setScalar(0.15 + age * 0.92)
     const wall = shot.hit === 'wall'
@@ -310,6 +311,8 @@ function makeEffect(scene: T.Scene) {
 export class Arena {
   private scene = new T.Scene()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 160)
+  private coords = new T.Vector2()
+  private point = new T.Vector3()
   private ray = new T.Raycaster()
   private ground = new T.Plane(new T.Vector3(0, 1, 0))
   private twin = group(this.scene)
@@ -331,7 +334,7 @@ export class Arena {
     const pool = [...this.effects, ...this.practiceEffects]
     return {
       particles: pool.reduce((n, e) => n + e.particles, this.actorParticles),
-      cap: limits[settings.quality],
+      cap: limits[quality()],
       tracers: pool.filter((e) => e.active).length,
       zoom: this.renderCamera.zoom,
     }
@@ -376,10 +379,10 @@ export class Arena {
   aim(x: number, y: number, boss?: Mission['boss']): Point | null {
     const r = this.canvas.getBoundingClientRect()
     this.ray.setFromCamera(
-      new T.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2),
+      this.coords.set(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2),
       this.camera,
     )
-    const p = this.ray.ray.intersectPlane(this.ground, new T.Vector3())
+    const p = this.ray.ray.intersectPlane(this.ground, this.point)
     // Projection of each camera-facing target back onto the ground plane.
     if (p && boss)
       for (const [i, a] of chrono.parts.entries()) {
@@ -392,7 +395,7 @@ export class Arena {
   }
 
   place(el: HTMLElement, p: Point, height: number) {
-    const v = new T.Vector3(p.x, height, p.z).project(this.camera)
+    const v = this.point.set(p.x, height, p.z).project(this.camera)
     el.style.left = ((v.x + 1) * this.width) / 2 + 'px'
     el.style.top = ((1 - v.y) * this.height) / 2 + 'px'
   }
@@ -475,8 +478,7 @@ export class Arena {
         outline.scale.setScalar(1 + age)
       }
       particles.forEach((part, k) => {
-        part.visible =
-          !!point && age < 1 && k < (settings.reduced ? 1 : [4, 7, 10][settings.quality])
+        part.visible = !!point && age < 1 && k < (settings.reduced ? 1 : [4, 7, 10][quality()])
         if (part.visible) this.actorParticles++
         part.scale.set(
           ended !== undefined ? 0.22 : 1,
@@ -511,7 +513,7 @@ export class Arena {
           !!old &&
           !!p &&
           death === undefined &&
-          j < settings.quality + 3 &&
+          j < quality() + 3 &&
           (dist > 0.02 || rewind) &&
           !m.actors.slice(1, i).some((a) => Math.hypot(p.x - a.x, p.z - a.z) < 0.35)
         if (dot.visible) {
@@ -533,6 +535,8 @@ export class Arena {
       body.position.set(p.x, 0.128, p.z)
       body.rotation.y = Math.atan2(-p.dx, -p.dz)
       shadow.position.set(p.x, 0.19, p.z)
+      shadow.scale.setScalar(quality() === 2 ? 1.15 : quality() === 0 ? 0.65 : 1)
+      shadow.material.opacity = quality() === 0 ? 0.5 : 0.8
       legs[0].rotation.x = walk * 0.63
       legs[1].rotation.x = -walk * 0.63
       torso.position.y = 1.02 + Math.abs(walk) * 0.05

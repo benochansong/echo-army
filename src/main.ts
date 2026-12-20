@@ -1,3 +1,6 @@
+import { adaptive } from './adaptive'
+import { install, bossInput, meter } from './profile'
+const measuring = import.meta.env.MODE === 'measure'
 import { Legion } from './legionUI'
 import './legion.css'
 import { Locker } from './library'
@@ -49,7 +52,9 @@ const player = new Player(
     locker.returnFromReplay()
   },
 )
-const mission = new Mission(signal, (m) => void locker.db.save(m))
+const mission = new Mission(signal, (m) => {
+  if (!measuring) void locker.db.save(m)
+})
 const inspector = new Inspector()
 const editor = new Editor(mission, practiceSignal)
 const world = () => editor.session ?? mission
@@ -80,6 +85,7 @@ const locker: Locker = new Locker(
     settings.shake = s.shake
     settings.reduced = s.reduced
     settings.quality = s.quality
+    settings.auto = s.auto ?? false
     overrideMotion = true
     selectedMode = modes[s.selected]
     translate()
@@ -103,6 +109,7 @@ const legion = new Legion(
   () => lang === 'ko',
   refresh,
   (f) => player.open([f]),
+  options,
 )
 function options() {
   audio.start()
@@ -124,7 +131,11 @@ function options() {
           '</option>',
       )
       .join('') +
-    '</select></label>' +
+    '</select></label><label>' +
+    t.adaptive +
+    '<input type="checkbox" id="autoPerformance" ' +
+    (settings.auto ? 'checked' : '') +
+    '></label>' +
     '<label>' +
     t.shakeFx +
     '<input id="shake" type="checkbox" ' +
@@ -142,7 +153,7 @@ function options() {
     '"></label><button class="primary">' +
     t.doneFx +
     '</button>'
-  if (mission.phase === 'ready') {
+  if (mission.phase === 'ready' && !legion.active) {
     prefs.insertAdjacentHTML(
       'beforeend',
       '<button id="manage">' + locker.t.manage + '</button><small>' + locker.t.risk + '</small>',
@@ -153,6 +164,12 @@ function options() {
     }
   }
   prefs.showModal()
+  el('autoPerformance').onchange = () => {
+    settings.auto = el<HTMLInputElement>('autoPerformance').checked
+    adaptive.reset(true)
+    resize()
+    locker.savePrefs()
+  }
   el('quality').onchange = () => {
     settings.quality = Number(el<HTMLSelectElement>('quality').value)
     locker.savePrefs()
@@ -192,6 +209,8 @@ Object.defineProperty(window, 'echoDiagnostics', {
     ...arena.diagnostics(),
     voices: audio.active,
     army: legion.battle?.tick,
+    scale: adaptive.scale,
+    buffer: canvas.width,
     volume: audio.volume,
     settings: { ...settings },
     geometry: renderer.info.memory.geometries,
@@ -231,6 +250,7 @@ function clearInput() {
   mouse = null
 }
 function sample(): Input {
+  if (measuring) return bossInput(mission.tick)
   const result = {
     x: +keys.has('KeyD') - +keys.has('KeyA'),
     z: +keys.has('KeyS') - +keys.has('KeyW'),
@@ -670,7 +690,8 @@ function refresh() {
   lastPrep = m.prepLeft
 }
 function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+  adaptive.reset()
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75) * adaptive.scale)
   renderer.setSize(innerWidth, innerHeight, false)
   refresh()
 }
@@ -876,7 +897,9 @@ function frame(now: number) {
   if (legion.active) return legion.frame(now)
   const m = world()
   audio.frame()
+  const startCost = measuring ? performance.now() : 0
   m.advance(now, sample)
+  if (measuring) meter.cpu = performance.now() - startCost
   if (finale.running) {
     if (finale.paused) return
     const result = finale.advance(now, settings.reduced)
@@ -895,13 +918,32 @@ function frame(now: number) {
   )
     refresh()
 }
+let profile: ReturnType<typeof install> | undefined
 function loop(now: number) {
+  const prev = renderer.info.render.frame
+  profile?.before()
   frame(now)
+  profile?.after()
+  if (settings.auto) {
+    const running =
+      !document.hidden &&
+      !prefs.open &&
+      !player.active &&
+      (legion.active ? legion.playing && !legion.paused : world().active)
+    if (!running) adaptive.reset()
+    else if (
+      prev !== renderer.info.render.frame &&
+      adaptive.sample(now, 1000 / (legion.active && legion.size === 50 ? 30 : 60))
+    )
+      resize()
+  }
   requestAnimationFrame(loop)
 }
 translate()
 resize()
-void locker.init().then(() => {
-  if (locker.db.data.legion) legion.open(locker.db.data.legion, false)
-})
+if (measuring) profile = install(renderer, mission, legion, player, audio, arena, finale, refresh)
+else
+  void locker.init().then(() => {
+    if (locker.db.data.legion) legion.open(locker.db.data.legion, false)
+  })
 requestAnimationFrame(loop)
