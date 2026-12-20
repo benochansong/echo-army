@@ -1,0 +1,445 @@
+import * as T from 'three'
+import '@fontsource/barlow-condensed/latin-700.css'
+import './style.css'
+import './timeline.css'
+import { Inspector, results } from './inspect'
+import { Editor } from './editor'
+import { chart, pick, mapView } from './chart'
+import { clampTick } from './timeline'
+import { Arena } from './arena'
+import { Intro } from './intro'
+import { Sound } from './audio'
+import { Mission, HZ, DURATION, PADS, CORE, type Input, type Signal } from './simulation'
+import { copy, type Lang } from './text'
+import { controls, el, icon, layout, put, setText } from './ui'
+
+el('app').innerHTML = layout
+const canvas = el<HTMLCanvasElement>('world')
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
+const intro = new Intro(),
+  arena = new Arena(canvas),
+  audio = new Sound()
+const menu = el('menu'),
+  home = el('home'),
+  game = el('game')
+let lang: Lang = 'en',
+  t = copy[lang]
+const mission = new Mission(signal)
+const inspector = new Inspector()
+const editor = new Editor(mission, practiceSignal)
+const world = () => editor.session ?? mission
+let selectedCross = false
+let destroyedAt = -Infinity
+function select(cross: boolean) {
+  selectedCross = cross
+  translate()
+}
+el('twin').onclick = () => select(false)
+el('cross').onclick = () => select(true)
+let folded = false
+const keys = new Set<string>()
+let held = false,
+  clicked = false,
+  mouse: { x: number; y: number } | null = null
+const labels = Array.from({ length: 10 }, () => {
+  const label = document.createElement('div')
+  el('labels').append(label)
+  return label
+})
+
+function clearInput() {
+  keys.clear()
+  held = clicked = false
+  mouse = null
+}
+function sample(): Input {
+  const result = {
+    x: +keys.has('KeyD') - +keys.has('KeyA'),
+    z: +keys.has('KeyS') - +keys.has('KeyW'),
+    aim: mouse && arena.aim(mouse.x, mouse.y),
+    fire: held || clicked,
+  }
+  clicked = false
+  return result
+}
+function signal(event: Signal) {
+  if (event.type === 'shot') arena.fire(event.shot, mission.tick + 1)
+  if (event.type === 'won' && mission.cross) destroyedAt = performance.now()
+  if (event.type === 'round') {
+    destroyedAt = -Infinity
+    arena.reset()
+    inspector.opened = false
+    inspector.row = inspector.cursor = 0
+  }
+  if (['rewind', 'round', 'won', 'lost'].includes(event.type)) clearInput()
+  audio.play(event)
+}
+
+function practiceSignal(event: Signal) {
+  if (event.type === 'shot') arena.fire(event.shot, world().tick + 1, true)
+  if (event.type === 'round') arena.clearPractice()
+  if (event.type === 'record') held = clicked = false
+  if (event.type === 'complete') {
+    clearInput()
+    editor.finish()
+  }
+  audio.play(event)
+}
+function translate() {
+  t = copy[lang]
+  document.documentElement.lang = lang
+  el('mission').textContent = selectedCross ? t.second : t.mission
+  el('name').textContent = selectedCross ? 'CROSS FIRE' : 'TWIN LOCK'
+  el('twin').setAttribute('aria-pressed', String(!selectedCross))
+  el('cross').setAttribute('aria-pressed', String(selectedCross))
+  el('goal').textContent = selectedCross ? t.goal2 : t.goal
+  el('start').querySelector('span')!.textContent = t.start
+  home.querySelector('footer')!.innerHTML = controls(t)
+  el('lang').innerHTML = icon('globe') + t.language
+  el('pause').title = el('pause').ariaLabel = t.pause
+  el('rewind').textContent = '◀◀  ' + t.rewind
+  el('time').querySelector('small')!.textContent = t.time
+  el('audio').innerHTML = icon(audio.muted ? 'muted' : 'volume')
+  el('audio').title = el('audio').ariaLabel = audio.muted ? t.sound : t.audio
+}
+function start() {
+  folded = false
+  audio.start()
+  mission.start(performance.now(), selectedCross)
+  refresh()
+}
+function advance() {
+  world().advance(performance.now(), sample)
+}
+function pause() {
+  advance()
+  world().pause()
+  clearInput()
+  refresh()
+}
+function resume() {
+  clearInput()
+  world().resume(performance.now())
+  refresh()
+}
+function showMenu(m: Mission) {
+  if (editor.session || editor.confirm) return editor.render(t)
+  if (inspector.opened) return inspector.render(m, t)
+  const result = !m.paused
+  const title = m.paused ? t.paused : m.phase === 'won' ? t.won : t.lost
+  const stats = result
+    ? `<div class="stats"><div>${t.loop}<b>0${m.round} / 06</b></div>
+    <div>${t.elapsed}<b>${(m.elapsedTicks / HZ).toFixed(2)} s</b></div>
+    <div>${t.you} · ${t.damage}<b>${m.damage.player}</b></div>
+    <div>${t.echoes} · ${t.damage}<b>${m.damage.echoes}</b></div></div>${results(m, t)}`
+    : controls(t)
+  put(
+    menu,
+    `<article><div class="kicker"><i class="stripes"></i>${m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
+    <h2>${title}</h2>${stats}
+    ${m.undoId ? `<button class="undo" data-act="undo">${t.undo} · E${m.undoId}</button>` : ''}
+    <div class="buttons">
+    ${result ? '' : `<button class="primary" data-act="resume">${t.resume}</button>`}
+    ${m.phase === 'rewind' ? '' : `<button data-act="inspect">${t.inspect}</button>`}
+    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.cross && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
+  )
+}
+function hud(m: Mission) {
+  const remaining = (DURATION - m.elapsedTicks) / HZ
+  setText(el('time').querySelector('strong')!, remaining.toFixed(2).padStart(5, '0'))
+  el('time').classList.toggle('urgent', remaining <= 3)
+  put(
+    el('counts'),
+    `<i class="stripes"></i><div><small>${t.loop}</small>0${m.round}<em> / 06</em></div>
+    <div><small>${t.echoes}</small>${m.actors.length - 1}</div>`,
+  )
+  const slot = m.practiceSlot
+  el('practice').hidden = !slot
+  el('prepare').hidden = m.phase !== 'preparing'
+  if (slot) {
+    setText(el('practice').querySelector('b')!, t.recording.replace('{n}', String(slot)))
+    setText(el('practice').querySelector('small')!, '┄ ' + t.original + '　━ ' + t.candidate)
+    setText(el('prepare'), t.prepare + '　' + Math.ceil(m.prepLeft / HZ))
+    mapView(
+      el('practiceMap'),
+      Math.max(0, m.tick - 1),
+      [{ poses: mission.recordings[slot - 1], dashed: true, echo: true }, { poses: m.recording }],
+      m.drone,
+    )
+  }
+  const d = m.drone
+  el('training').hidden = !d
+  labels.slice(0, 3).forEach((n) => (n.hidden = !!d))
+  game.classList.toggle('touched', !!d && m.tick - (d.impacts.at(-1)?.tick ?? -99) < 11)
+  if (d) {
+    setText(el('training'), t.training)
+    const who = d.target < 0 ? '—' : d.target ? 'E' + d.target : t.you
+    put(
+      el('core'),
+      `<div><small>SENTINEL <b>${slot ? t.practice : m.hp}</b></small><div class="health"><i style="width:${(m.hp / 60) * 100}%"></i></div></div><div class="status">${t.targetName}　${who}<small>${t[d.state]}</small></div>`,
+    )
+  } else {
+    const health = slot
+      ? `<span class="target">${t.practice}</span>`
+      : `<div><small>${t.core} <b>${m.hp}</b></small>
+    <div class="health"><i style="width:${m.hp}%"></i></div></div>`
+    put(
+      el('core'),
+      `${health}
+    ${m.pads.map((held, i) => `<b class="${held ? 'on' : ''}">${i ? 'B' : 'A'} ${icon(held ? 'open' : 'locked')}</b>`).join('')}`,
+    )
+    PADS.forEach((p, i) => {
+      const node = labels[i]
+      node.className = 'pad' + (m.pads[i] ? ' on' : '')
+      setText(node, i ? 'B' : 'A')
+      arena.place(node, p, m.pads[i] ? -2.19 : 0.19)
+    })
+    labels[2].className = 'shield' + (m.unlocked ? ' on' : '')
+    put(labels[2], icon(m.unlocked ? 'open' : 'locked') + (m.unlocked ? t.open : t.locked))
+    arena.place(labels[2], CORE, -1.58)
+  }
+  labels.slice(3).forEach((node, i) => {
+    const p = m.actors[i]
+    node.hidden = !p
+    if (!p) return
+    node.className = i ? 'echo' : 'player'
+    setText(node, i ? 'E' + m.timeline.rows[i].id : slot ? '▼ E' + slot : '▼')
+    node.classList.toggle('tracked', d?.target === (i ? m.timeline.rows[i].id : slot))
+    arena.place(node, p, 2.85)
+    const overlap = m.actors
+      .slice(0, i)
+      .filter((q) => Math.hypot(p.x - q.x, p.z - q.z) < 1.1).length
+    node.style.marginLeft = (overlap % 2 === 0 ? -1 : 1) * Math.ceil(overlap / 2) * 28 + 'px'
+  })
+  setText(
+    el('hint'),
+    slot
+      ? `WASD ${t.move} · ${t.aim} / ${t.fire} · ${t.escape}`
+      : d
+        ? d.target > 0
+          ? t.flank.replace('{n}', String(d.target))
+          : m.round === 2 && m.tick < 180
+            ? t.lure
+            : d.firstBlock >= 0
+              ? t.blocked
+              : t.goal2
+        : m.unlocked
+          ? t.shoot
+          : m.round > 1
+            ? t.other
+            : m.pads.some(Boolean)
+              ? t.wait
+              : t.goal,
+  )
+  setText(el('rewind'), d && m.round === 1 ? t.lure : '◀◀  ' + t.rewind)
+  el('rewind').classList.toggle('lure', !!d && m.round === 1)
+  el('rewind').hidden = m.phase !== 'rewind'
+}
+let lastTick = -1,
+  lastRound = -1,
+  lastPrep = -1
+function refresh() {
+  const m = world()
+  const ready = m.phase === 'ready'
+  home.hidden = !ready
+  game.hidden = ready
+  const progress = Math.min(1, (performance.now() - destroyedAt) / 470)
+  menu.hidden = ready || m.active || progress < 1
+  el('pause').hidden = !m.active
+  canvas.classList.toggle('live', m.active)
+  document.body.classList.toggle('playing', !ready)
+  if (!menu.hidden) showMenu(m)
+  if (ready) intro.draw(renderer, innerWidth / innerHeight)
+  else {
+    const burst = m.timeline.nextBurst(m.tick)
+    const note = burst
+      ? t.burst
+          .replace('{n}', String(burst.id))
+          .replace('{s}', ((burst.tick - m.tick) / HZ).toFixed(1))
+      : m.round === 1 && m.tick < 300
+        ? t.firstLoop
+        : ''
+    setText(el('next'), note)
+    setText(el('toggle'), 'T  ' + t.timeline + (folded ? ' ▴' : ' ▾'))
+    chart(el('chart'), t, m.timeline.rows, {
+      now: m.elapsedTicks,
+      drone: m.drone,
+      exposed: m.drone ? undefined : m.timeline.exposed,
+      folded,
+      practice: m.practiceSlot,
+    })
+    arena.resize(75, el('strip').offsetHeight + 2)
+    hud(m)
+    arena.draw(renderer, m, Number.isFinite(destroyedAt) ? progress : 0)
+  }
+  lastTick = m.tick
+  lastRound = m.round
+  lastPrep = m.prepLeft
+}
+function resize() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+  renderer.setSize(innerWidth, innerHeight, false)
+  refresh()
+}
+el('start').onclick = start
+el('lang').onclick = () => {
+  lang = lang === 'en' ? 'ko' : 'en'
+  translate()
+  refresh()
+}
+el('audio').onclick = () => {
+  audio.toggle()
+  translate()
+}
+el('pause').onclick = pause
+menu.onclick = (e) => {
+  const act = (e.target as Element).closest('button')?.dataset.act
+  const row = (e.target as Element).closest('button')?.dataset.row
+  if (row !== undefined) {
+    inspector.row = Number(row)
+    refresh()
+  }
+  if (act === 'next') {
+    select(true)
+    start()
+  }
+  if (act === 'change' && (!mission.paused || window.confirm(t.leave))) {
+    mission.start(0, false)
+    mission.phase = 'ready'
+    select(false)
+    refresh()
+  }
+  if (act === 'inspect') {
+    inspector.open(mission)
+    refresh()
+  }
+  if (act === 'back') {
+    inspector.opened = false
+    refresh()
+  }
+  if (act === 'edit' || act === 'again') {
+    clearInput()
+    editor.begin(editor.session?.practiceSlot ?? inspector.row, performance.now())
+    refresh()
+  }
+  if (act === 'cancel') {
+    clearInput()
+    editor.clear()
+    arena.clearPractice()
+    refresh()
+  }
+  if (act === 'apply' || act === 'undo') {
+    editor.confirm = act === 'apply' ? 'replace' : 'restore'
+    refresh()
+  }
+  if (act === 'decline') {
+    editor.confirm = null
+    refresh()
+  }
+  if (act === 'confirm') {
+    clearInput()
+    editor.commit(performance.now())
+    arena.clearPractice()
+    refresh()
+  }
+  if (act === 'resume') resume()
+  if (act === 'restart') start()
+}
+function seek(tick: number, row = inspector.row) {
+  if (editor.comparing) return editor.seek(tick, t)
+  inspector.cursor = clampTick(tick, mission.paused ? DURATION - 1 : mission.tick - 1)
+  if (row >= 0 && row < mission.actors.length) inspector.row = row
+  inspector.render(mission, t)
+}
+menu.onpointerdown = (e) => {
+  const canvas = e.target as HTMLCanvasElement
+  if (canvas.id !== 'scrub') return
+  canvas.setPointerCapture(e.pointerId)
+  const p = pick(canvas, e.clientX, e.clientY)
+  seek(p.tick, p.row)
+}
+menu.onpointermove = (e) => {
+  const canvas = e.target as HTMLCanvasElement
+  if (canvas.id === 'scrub' && canvas.hasPointerCapture(e.pointerId))
+    seek(pick(canvas, e.clientX, e.clientY).tick)
+}
+window.addEventListener('keydown', (e) => {
+  if (editor.confirm) {
+    if (e.code === 'Escape') {
+      editor.confirm = null
+      refresh()
+    }
+    return
+  }
+  if ((inspector.opened && !editor.session) || editor.comparing) {
+    const step = e.shiftKey ? HZ : 1
+    const cursor = editor.comparing ? editor.cursor : inspector.cursor
+    if (e.code === 'ArrowLeft') seek(cursor - step)
+    if (e.code === 'ArrowRight') seek(cursor + step)
+    if (!editor.comparing && e.code === 'ArrowUp') seek(cursor, inspector.row - 1)
+    if (!editor.comparing && e.code === 'ArrowDown') seek(cursor, inspector.row + 1)
+    if (e.code.startsWith('Arrow')) e.preventDefault()
+    if (e.code === 'Escape' && !e.repeat && !editor.comparing) {
+      inspector.opened = false
+      refresh()
+    }
+    return
+  }
+  if (e.repeat) return
+  if (e.code === 'KeyT' && world().active) {
+    folded = !folded
+    refresh()
+  }
+  if (e.code === 'Escape') {
+    if (world().paused) resume()
+    else if (world().active) pause()
+  } else if (world().active && /^Key[WASD]$/.test(e.code)) {
+    advance()
+    keys.add(e.code)
+  }
+})
+window.addEventListener('keyup', (e) => {
+  if (keys.has(e.code)) {
+    advance()
+    keys.delete(e.code)
+  }
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (world().active) mouse = { x: e.clientX, y: e.clientY }
+})
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !world().active) return
+  advance()
+  if (world().phase !== 'running') return
+  mouse = { x: e.clientX, y: e.clientY }
+  held = clicked = true
+})
+window.addEventListener('pointerup', (e) => {
+  if (e.button === 0 && held) {
+    advance()
+    held = false
+  }
+})
+window.addEventListener('pointercancel', clearInput)
+window.addEventListener('blur', () => {
+  if (world().active) pause()
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && world().active) pause()
+})
+window.addEventListener('resize', resize)
+function frame(now: number) {
+  const m = world()
+  m.advance(now, sample)
+  if (
+    (m.phase === 'won' && menu.hidden) ||
+    m.tick !== lastTick ||
+    m.round !== lastRound ||
+    m.prepLeft !== lastPrep
+  )
+    refresh()
+  requestAnimationFrame(frame)
+}
+translate()
+resize()
+requestAnimationFrame(frame)

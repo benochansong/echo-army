@@ -1,0 +1,305 @@
+export * from './rules'
+import {
+  CORE,
+  CORE_RADIUS,
+  ARENA_HALF,
+  DURATION,
+  REWIND,
+  HZ,
+  MAX_ROUNDS,
+  START,
+  PADS,
+  onPad,
+  type Phase,
+  type Recording,
+  type Input,
+  type Pose,
+  type Signal,
+} from './rules'
+import { invalid } from './rewrite'
+import { Timeline } from './timeline'
+
+import { Sentinel, config, intersect, weak } from './sentinel'
+export function rayDistance(p: Pose) {
+  return intersect(p, CORE, CORE_RADIUS)
+}
+function move(last: Pose, input: Input, fired: boolean, cross: boolean): Pose {
+  const center = cross ? { x: 0, z: 0 } : CORE
+  const radius = cross ? config.soldier : 0.35
+  const stride = 5 / HZ / (Math.hypot(input.x, input.z) || 1)
+  const edge = ARENA_HALF - radius
+  const bound = (v: number) => Math.max(-edge, Math.min(edge, v))
+  let x = bound(last.x + input.x * stride)
+  let z = bound(last.z + input.z * stride)
+  const d = Math.hypot(x - center.x, z - center.z)
+  const clearance = (cross ? config.radius : CORE_RADIUS) + radius
+  if (d < clearance) {
+    x = center.x + ((x - center.x) * clearance) / d
+    z = center.z + ((z - center.z) * clearance) / d
+  }
+  const ax = input.aim ? input.aim.x - x : 0
+  const az = input.aim ? input.aim.z - z : 0
+  const len = Math.hypot(ax, az)
+  return Object.freeze({
+    x,
+    z,
+    dx: len > 1e-9 ? ax / len : last.dx,
+    dz: len > 1e-9 ? az / len : last.dz,
+    fired,
+  })
+}
+
+export class Mission {
+  cross = false
+  drone?: Sentinel
+  phase: Phase = 'ready'
+  paused = false
+  round = 1
+  tick = 0 // Number of completed gameplay ticks in this round
+  rewindLeft = 0
+  hp = 100
+  damage = { player: 0, echoes: 0 }
+  pads = [false, false]
+  actors = [START]
+  firstPad: number | null = null
+  private tapes: Recording[] = []
+  private current: Pose[] = []
+  timeline = new Timeline()
+  private backup?: { slot: number; poses: Recording }
+  private slot = 0
+  prepLeft = 0
+
+  get practiceSlot() {
+    return this.slot
+  }
+  get undoId() {
+    return this.backup?.slot
+  }
+  canEdit(slot: number) {
+    return (
+      !this.slot &&
+      this.paused &&
+      this.phase === 'running' &&
+      Number.isInteger(slot) &&
+      slot >= 1 &&
+      slot <= this.tapes.length
+    )
+  }
+  practice(slot: number, now: number, emit?: (signal: Signal) => void) {
+    if (!this.canEdit(slot)) return null
+    const session = new Mission(emit)
+    session.slot = slot
+    session.cross = this.cross
+    session.tapes = this.tapes.filter((_, i) => i !== slot - 1)
+    session.previousTime = now
+    session.beginRound()
+    session.phase = 'preparing'
+    session.prepLeft = 3 * HZ
+    return session
+  }
+
+  private replaceAndRestart(slot: number, poses: Recording, now: number) {
+    this.tapes = this.tapes.map((tape, i) => (i === slot - 1 ? poses : tape))
+    this.paused = false
+    this.previousTime = now
+    this.fraction = 0
+    this.beginRound()
+  }
+
+  replace(slot: number, candidate: Recording, now: number) {
+    if (!this.canEdit(slot) || invalid(candidate, this.cross)) return false
+    const frozen =
+      Object.isFrozen(candidate) && candidate.every((p) => Object.isFrozen(p))
+        ? candidate
+        : Object.freeze(candidate.map((p) => Object.freeze({ ...p })))
+    this.backup = { slot, poses: this.tapes[slot - 1] }
+    this.replaceAndRestart(slot, frozen, now)
+    return true
+  }
+
+  undo(now: number) {
+    if (!this.backup || !this.canEdit(this.backup.slot)) return false
+    const { slot, poses } = this.backup
+    this.backup = undefined
+    this.replaceAndRestart(slot, poses, now)
+    return true
+  }
+  private nextShot = 0
+  private previousTime = 0
+  private fraction = 0
+
+  constructor(private readonly emit: (signal: Signal) => void = () => {}) {}
+
+  // A win stops at the instant of the shot. Timeouts reach the 15 s boundary.
+  get elapsedTicks() {
+    return this.phase === 'won' ? this.tick - 1 : this.tick
+  }
+  get unlocked() {
+    return this.pads[0] && this.pads[1]
+  }
+  get active() {
+    return (
+      !this.paused &&
+      (this.phase === 'running' || this.phase === 'rewind' || this.phase === 'preparing')
+    )
+  }
+  get recordings(): readonly Recording[] {
+    return this.tapes
+  }
+  get recording(): Recording {
+    return this.current
+  }
+
+  start(now = 0, cross = this.cross) {
+    this.cross = cross
+    this.slot = this.prepLeft = 0
+    this.backup = undefined
+    this.tapes = []
+    this.paused = false
+    this.fraction = 0
+    this.previousTime = now
+    this.beginRound()
+  }
+
+  private beginRound() {
+    this.phase = 'running'
+    this.round = this.tapes.length + (this.slot ? 2 : 1)
+    this.tick = this.rewindLeft = this.nextShot = 0
+    this.drone = this.cross ? new Sentinel() : undefined
+    this.hp = this.cross ? config.hp : 100
+    this.damage = { player: 0, echoes: 0 }
+    this.pads = [false, false]
+    this.actors = [START, ...this.tapes.map(() => START)]
+    this.current = []
+    const ids = this.tapes.map((_, i) => i + 1 + (this.slot && i + 1 >= this.slot ? 1 : 0))
+    this.timeline = new Timeline(this.current, this.tapes, ids)
+    this.firstPad = null
+    this.emit({ type: 'round' })
+  }
+
+  pause() {
+    if (this.active) this.paused = true
+  }
+
+  resume(now: number) {
+    if (!this.paused) return
+    this.previousTime = now
+    this.paused = false
+  }
+
+  // Accumulate in milliseconds × Hz. Preserve sub-tick time across pauses.
+  advance(now: number, sample: () => Input) {
+    if (!this.active || now < this.previousTime) return
+    this.fraction += (now - this.previousTime) * HZ
+    this.previousTime = now
+    while (this.fraction >= 1000 - 1e-7 && this.active) {
+      this.fraction -= 1000
+      if (this.phase === 'preparing') {
+        if (--this.prepLeft === 0) {
+          this.phase = 'running'
+          this.emit({ type: 'record' })
+        }
+      } else if (this.phase === 'rewind') {
+        if (--this.rewindLeft === 0) this.beginRound()
+      } else {
+        this.step(sample())
+      }
+    }
+  }
+
+  private crossCombat(d: Sentinel) {
+    const actors = this.actors.map((p, i) => ({
+      p,
+      id: i ? this.timeline.rows[i].id : this.slot,
+      distance: p.fired ? intersect(p) : null,
+    }))
+    d.track(this.tick, actors)
+    this.timeline.record(this.tick, false)
+    // Fixed attribution order matches Twin Lock: controlled soldier first, then ascending echo ID.
+    actors.forEach(({ p, id, distance }, i) => {
+      if (!p.fired) return
+      const hit = distance === null ? 'miss' : weak(d.angle, p) ? 'weak' : 'armor'
+      if (hit === 'armor' && d.firstBlock < 0) d.firstBlock = this.tick
+      const damage = !this.slot && hit === 'weak' ? Math.min(this.hp, 10) : 0
+      this.hp -= damage
+      this.damage[i === 0 ? 'player' : 'echoes'] += damage
+      const result =
+        hit !== 'weak' || this.slot ? hit : !damage ? 'spent' : this.hp ? 'weak' : 'kill'
+      this.timeline.rows[i].actual.push({
+        round: this.round,
+        actor: id,
+        tick: this.tick,
+        result,
+        damage,
+      })
+      this.emit({ type: 'shot', shot: { actor: i, origin: p, distance: distance ?? 36, hit } })
+    })
+    d.finish(this.tick, this.hp, actors, this.emit)
+  }
+  step(input: Input) {
+    if (this.paused || this.phase !== 'running') return
+
+    const fired = input.fire && this.tick >= this.nextShot
+    if (fired) this.nextShot = this.tick + 12
+    const player = move(this.actors[0], input, fired, this.cross)
+    this.current.push(player)
+    this.actors = [player, ...this.tapes.map((tape) => tape[this.tick])]
+
+    if (this.drone) this.crossCombat(this.drone)
+    else {
+      const wasOpen = this.unlocked
+      this.pads = PADS.map((_, i) => this.actors.some((pose) => onPad(pose, i)))
+      if (this.firstPad === null) {
+        const held = this.pads.indexOf(true)
+        if (held >= 0) this.firstPad = held
+      }
+      this.timeline.record(this.tick, this.unlocked)
+      if (this.unlocked !== wasOpen) this.emit({ type: this.unlocked ? 'unlock' : 'lock' })
+
+      this.actors.forEach((origin, actor) => {
+        if (!origin.fired) return
+        const distance = rayDistance(origin)
+        const hit = distance === null ? 'miss' : this.unlocked ? 'core' : 'shield'
+        const amount = !this.slot && hit === 'core' ? Math.min(this.hp, 10) : 0
+        if (amount) {
+          this.hp -= amount
+          this.damage[actor === 0 ? 'player' : 'echoes'] += amount
+        }
+        if (!this.slot) {
+          const result = hit !== 'core' ? hit : !amount ? 'spent' : this.hp ? 'hit' : 'kill'
+          this.timeline.rows[actor].actual.push({
+            round: this.round,
+            tick: this.tick,
+            actor,
+            result,
+            damage: amount,
+          })
+        }
+        this.emit({ type: 'shot', shot: { actor, origin, distance: distance ?? 36, hit } })
+      })
+    }
+    this.tick++
+    if (this.hp === 0) {
+      this.backup = undefined
+      this.phase = 'won'
+      this.emit({ type: 'won' })
+    } else if (this.tick === DURATION) {
+      this.backup = undefined
+      if (this.slot) {
+        this.timeline.seal()
+        this.phase = 'compare'
+        this.emit({ type: 'complete' })
+      } else if (this.round === MAX_ROUNDS) {
+        this.phase = 'lost'
+        this.emit({ type: 'lost' })
+      } else {
+        this.tapes.push(this.timeline.seal())
+        this.phase = 'rewind'
+        this.rewindLeft = REWIND
+        this.emit({ type: 'rewind' })
+      }
+    } else if (this.tick >= DURATION - 3 * HZ && this.tick % HZ === 0) {
+      this.emit({ type: 'count' })
+    }
+  }
+}

@@ -1,0 +1,260 @@
+#strip {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  padding: 0 2vw 5px;
+  background: #07111ef5;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+#notes {
+  height: 29px;
+  display: flex;
+  align-items: center;
+  gap: 2em;
+}
+#notes #hint {
+  position: static;
+  transform: none;
+  font-size: 13px;
+}
+#next {
+  color: var(--aqua);
+  font-size: 12px;
+}
+#toggle {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 12px;
+}
+#chart,
+#scrub {
+  display: block;
+  width: 100%;
+}
+#scrub {
+  cursor: ew-resize;
+  touch-action: none;
+  margin: 10px 0;
+  background: #061220;
+}
+article:has(#results) {
+  width: min(725px, 94vw);
+}
+article.wide {
+  width: min(1040px, 94vw);
+  padding: 23px 28px;
+}
+article.wide h2 {
+  font-size: 31px;
+  margin: 0;
+}
+article.wide:lang(ko) h2 {
+  font-size: 24px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.bar h2 {
+  color: white;
+}
+.legend {
+  line-height: 1.4;
+  text-align: center;
+  color: #adc6da;
+  font-size: 12px;
+}
+table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  width: 100%;
+  margin-top: 20px;
+}
+th,
+td {
+  padding: 9px 6px;
+  text-align: center;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  font-size: 12px;
+  color: var(--dim);
+}
+td:first-child {
+  color: var(--aqua);
+  font-weight: bold;
+}
+tr:first-child td:first-child,
+#details strong {
+  color: var(--gold);
+}
+.details {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-top: 14px;
+}
+#map {
+  width: min(32vh, 255px);
+  height: auto;
+  display: block;
+  border: 1px solid var(--line);
+  flex: none;
+}
+.readout {
+  flex: 1;
+}
+#actors {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+#actors button {
+  min-height: 33px;
+  flex: 1;
+}
+[aria-pressed='true'] {
+  border-color: var(--aqua);
+  color: var(--aqua);
+  background: #163840;
+}
+#details {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+#details b {
+  color: white;
+  float: right;
+}
+article .controls {
+  gap: 1.25em;
+}
+.playing:has(article.wide:not([hidden])) nav:has(#pause[hidden]) {
+  top: 5px;
+}
+#menu:has(.wide) {
+  padding-top: 42px;
+}
+article.wide {
+  max-height: calc(100vh - 55px);
+}
+#editSlot {
+  display: flex;
+  align-items: center;
+  margin-top: 9px;
+  gap: 12px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#editSlot button {
+  min-width: 152px;
+  color: var(--aqua);
+  border-color: #45bcb7;
+}
+#editSlot button:disabled {
+  color: var(--dim);
+  border-color: var(--line);
+}
+#editSlot span {
+  flex: 1;
+}
+#practice {
+  position: absolute;
+  top: 96px;
+  left: 2vw;
+  background: #091627ed;
+  border: 1px solid #547b8a;
+  padding: 11px;
+  width: min(18vw, 240px);
+  text-align: center;
+}
+#practice b {
+  color: var(--gold);
+  font-size: 15px;
+}
+#practiceMap {
+  width: 100%;
+  display: block;
+  margin: 10px 0;
+}
+#prepare {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #020c1b80;
+  font: 700 44px var(--cond);
+  color: var(--gold);
+  text-transform: uppercase;
+}
+#menu .compare .readout p {
+  margin-top: 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+.compare .buttons button:first-child {
+  flex: 1.55;
+}
+#metrics tbody tr:first-child td:first-child {
+  color: var(--aqua);
+}
+#metrics tbody tr:nth-child(2) td:first-child,
+#compareTime {
+  color: var(--gold);
+}
+#compareTime {
+  font-size: 18px;
+}
+.undo {
+  width: 100%;
+  margin-top: 24px;
+}
+.target {
+  font:
+    750 16px Inter,
+    'Malgun Gothic',
+    sans-serif;
+  text-transform: uppercase;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  padding: 5px 10px;
+  vertical-align: middle;
+}
+.warning {
+  color: white;
+  font-size: 18px;
+  line-height: 1.65;
+  margin-top: 20px;
+  word-break: keep-all;
+}
+article .buttons button {
+  padding: 0 10px;
+  font-size: 13px;
+}
+#menu article:has([data-act='inspect']) {
+  width: min(635px, 94vw);
+}
+#menu article:has(#results) {
+  width: min(725px, 94vw);
+}
+@media (max-height: 780px) {
+  article.wide {
+    padding: 15px 22px;
+  }
+  .details {
+    margin-top: 10px;
+  }
+  #map {
+    width: 217px;
+  }
+}

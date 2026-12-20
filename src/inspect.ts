@@ -1,0 +1,108 @@
+import type { Mission } from './simulation'
+import { chart, mapView, seconds } from './chart'
+import type { Text } from './text'
+import { inspect, stats } from './timeline'
+import { el, put } from './ui'
+
+export const legend = (t: Text) =>
+  `<div class="legend">━ ${t.move}　 [A/B] ${t.pad}　 │ ${t.shot}　 ● ${t.hit}　 ★ ${t.kill}</div>`
+export function results(m: Mission, t: Text) {
+  const drone = m.drone
+  if (drone)
+    return `<table id="results"><thead><tr>${[t.shooter, t.armor, t.weak, t.damage, t.attention, t.laser, t.kill].map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${m.timeline.rows
+      .map((r) => {
+        const a = stats(r)
+        return (
+          '<tr>' +
+          [
+            r.id ? 'E' + r.id : t.you,
+            r.actual.filter((h) => h.result === 'armor').length,
+            a.hits,
+            a.damage,
+            seconds(drone.attention[r.id] ?? 0),
+            drone.impacts.filter((h) => h.targetId === r.id).length,
+            seconds(a.kill),
+          ]
+            .map((v) => '<td>' + v + '</td>')
+            .join('') +
+          '</tr>'
+        )
+      })
+      .join('')}</tbody></table>`
+  return `<table id="results"><thead><tr>${[t.shooter, t.shots, t.hits, t.damage, t.first, t.kill].map((s) => '<th>' + s + '</th>').join('')}</tr></thead>
+    <tbody>${m.timeline.rows
+      .map((r) => {
+        const s = stats(r)
+        return `<tr><td>${r.id ? 'E' + r.id : t.you}</td><td>${s.fired}</td><td>${s.hits}</td><td>${s.damage}</td>
+        <td>${seconds(s.first)}</td><td>${s.kill !== undefined ? '★ ' : ''}${seconds(s.kill)}</td></tr>`
+      })
+      .join('')}</tbody></table>`
+}
+export class Inspector {
+  opened = false
+  row = 0
+  cursor = 0
+  open(m: Mission) {
+    this.opened = true
+    this.cursor = Math.max(0, m.tick - 1)
+  }
+  render(m: Mission, t: Text) {
+    const rows = m.timeline.rows
+    put(
+      el('menu'),
+      `<article class="wide">
+      <div class="bar"><h2>${t.inspect}</h2><button data-act="back">← ${t.back}</button></div>
+      <div class="bar"><span>${t.browse}</span><span>┃ ${t.now}　┊ ${t.cursor}</span></div>
+      <canvas id="scrub"></canvas>${m.cross ? `<div class="legend">■ ${t.armor}　● ${t.weak}　★ ${t.kill}　× ${t.laser}　▰ ${t.LOCK}　│ ${t.FIRE}</div>` : legend(t)}
+      <div class="details">
+        <canvas id="map"></canvas>
+        <div class="readout"><div id="actors">${rows.map((r, i) => `<button data-row="${i}">${r.id ? 'E' + r.id : t.you}</button>`).join('')}</div>
+          <div id="details"></div>
+          ${m.paused && m.phase === 'running' ? '<div id="editSlot"></div>' : ''}
+        </div>
+      </div>
+    </article>`,
+    )
+    const selected = rows[this.row]
+    chart(el('scrub'), t, rows, {
+      now: m.elapsedTicks,
+      selected: this.row,
+      cursor: this.cursor,
+      drone: m.drone,
+      exposed: m.drone ? undefined : m.timeline.exposed,
+      limit: m.paused ? undefined : m.tick,
+    })
+    mapView(
+      el('map'),
+      this.cursor,
+      [{ poses: m.paused ? selected.poses : selected.poses.slice(0, m.tick), echo: !!selected.id }],
+      m.drone,
+    )
+    el('actors')
+      .querySelectorAll('button')
+      .forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === this.row)))
+    if (el('editSlot')) {
+      const id = selected.id
+      const reason = m.round === 1 ? t.none : !id ? t.select : t.warning
+      put(
+        el('editSlot'),
+        `<span>${reason}</span><button data-act="edit" ${id ? '' : 'disabled'}>${id ? t.edit.replace('{n}', String(id)) : t.again}</button>`,
+      )
+    }
+    const data = inspect(selected, this.cursor)
+    let text = `<strong>${seconds(this.cursor)} · ${t.tick} ${this.cursor}</strong>`
+    if (data) {
+      const { pose: p, pad, result } = data
+      text += `<div>${t.position} (X, Z) <b>${p.x.toFixed(2)}, ${p.z.toFixed(2)}</b></div>
+      <div>${t.direction} (X, Z) <b>${p.dx.toFixed(2)}, ${p.dz.toFixed(2)}</b></div>
+      <div>${m.cross ? t.move : t.pad} <b>${m.cross ? '' : pad}${data.moving ? ' · ' + t.move : ''}</b></div>
+      <div>${t.shot} <b>${result ? t[result] : '—'}</b></div>`
+    } else text += '<p>' + t.unrecorded + '</p>'
+    if (m.drone) {
+      const snap = m.drone.history[this.cursor]
+      const hit = m.drone.impacts.some((e) => e.tick === this.cursor && e.targetId === selected.id)
+      text += `<div>SENTINEL <b>${snap ? [t[snap.state], snap.target ? 'E' + snap.target : t.you, snap.hp, hit ? '× ' + t.laser : ''].join('　') : t.unknown}</b></div>`
+    }
+    put(el('details'), text)
+  }
+}

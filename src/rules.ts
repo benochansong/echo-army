@@ -1,0 +1,45 @@
+export const HZ = 60
+export const DURATION = 15 * HZ
+export const REWIND = 36
+export const MAX_ROUNDS = 6
+export const PAD_RADIUS = 1.5
+export const CORE_RADIUS = 1.4
+export const ARENA_HALF = 12
+export const PADS = [
+  { x: -6, z: 0 },
+  { x: 6, z: 0 },
+] as const
+export const CORE = { x: 0, z: -6 } as const
+
+export type Point = Readonly<{ x: number; z: number }>
+export type Pose = Readonly<Point & { dx: number; dz: number; fired: boolean }>
+export type Input = { x: number; z: number; aim: Point | null; fire: boolean }
+export type Phase = 'preparing' | 'compare' | 'ready' | 'running' | 'rewind' | 'won' | 'lost'
+export type Shot = {
+  actor: number
+  origin: Pose
+  distance: number
+  hit: 'miss' | 'shield' | 'core' | 'armor' | 'weak'
+}
+export type Signal =
+  | { type: 'warning' | 'laser' }
+  | { type: 'impact'; event: import('./sentinel').Impact }
+  | { type: 'shot'; shot: Shot }
+  | {
+      type:
+        | 'record'
+        | 'complete'
+        | 'unlock'
+        | 'lock'
+        | 'count'
+        | 'rewind'
+        | 'round'
+        | 'won'
+        | 'lost'
+    }
+export type Recording = readonly Pose[]
+export const START: Pose = Object.freeze({ x: 0, z: 8, dx: 0, dz: -1, fired: false })
+
+export function onPad(p: Point, index: number) {
+  return Math.hypot(p.x - PADS[index].x, p.z - PADS[index].z) <= PAD_RADIUS
+}

@@ -1,0 +1,267 @@
+import { forward, lengthToWall, type Sentinel } from './sentinel'
+import { CORE, HZ, DURATION, PADS, type Recording } from './rules'
+import { clampTick, type Track, type Span } from './timeline'
+import type { Text } from './text'
+
+export const seconds = (tick?: number) => (tick === undefined ? '—' : (tick / HZ).toFixed(2) + 's')
+const aqua = '#49e9dc',
+  yellow = '#ffda59',
+  dim = '#a6bacf'
+const inset = 92,
+  margin = 19,
+  scaleHeight = 22
+export const laneHeight = 26
+export function pick(canvas: HTMLCanvasElement, clientX: number, clientY: number) {
+  const r = canvas.getBoundingClientRect()
+  const ratio = (clientX - r.left - inset) / (r.width - inset - margin)
+  return {
+    tick: clampTick(Math.round(ratio * DURATION)),
+    row: Math.floor((clientY - r.top - scaleHeight) / laneHeight),
+  }
+}
+function surface(canvas: HTMLCanvasElement, h: number) {
+  const w = canvas.clientWidth,
+    dpr = devicePixelRatio
+  const pixels = Math.round(w * dpr),
+    lines = Math.round(h * dpr)
+  if (canvas.width !== pixels || canvas.height !== lines) {
+    canvas.width = pixels
+    canvas.height = lines
+    canvas.style.height = h + 'px'
+  }
+  const c = canvas.getContext('2d')!
+  c.setTransform(dpr, 0, 0, dpr, 0, 0)
+  c.clearRect(0, 0, w, h)
+  c.textBaseline = 'middle'
+  c.font = '600 11px Inter, sans-serif'
+  return { c, w }
+}
+type Options = {
+  drone?: Sentinel
+  cross?: boolean
+  now?: number
+  selected?: number
+  cursor?: number
+  folded?: boolean
+  exposed?: Span[]
+  names?: string[]
+  limit?: number
+  practice?: number
+}
+export function chart(canvas: HTMLCanvasElement, t: Text, rows: Track[], opts: Options) {
+  const { now, cursor, folded, exposed, limit = DURATION } = opts
+  const lane = cursor === undefined ? 17 : laneHeight
+  const h = scaleHeight + (folded ? 0 : rows.length * lane + (opts.drone ? 21 : exposed ? 17 : 3))
+  const { c, w } = surface(canvas, h)
+  const width = w - inset - margin,
+    pos = (tick: number) => inset + (width * tick) / DURATION
+  c.fillStyle = dim
+  c.fillText(t.elapsed.toUpperCase(), 7, 11)
+  for (let sec = 0; sec <= 15; sec++) {
+    const x = pos(sec * HZ)
+    c.fillStyle = sec % 3 === 0 ? '#324a60' : '#172b3c'
+    c.fillRect(x, 17, 1, h - 17)
+    if (sec % 3 === 0) {
+      c.textAlign = 'center'
+      c.fillStyle = dim
+      c.fillText(sec + 's', x, 10)
+    }
+  }
+  c.textAlign = 'left'
+  if (!folded) {
+    rows.forEach(({ id, actions, actual }, i) => {
+      const y = scaleHeight + i * lane,
+        center = y + lane / 2
+      const color = opts.names ? (i ? yellow : aqua) : id ? aqua : yellow
+      c.fillStyle = i === opts.selected ? '#294459' : i % 2 ? '#0c20316e' : '#1c344a77'
+      c.fillRect(0, y, w, lane - 1)
+      c.fillStyle = color
+      c.fillText(
+        opts.names?.[i] ??
+          (id ? 'E' + id : '▼ ' + (opts.practice ? 'E' + opts.practice : t.you.toUpperCase())),
+        8,
+        center,
+      )
+      const bars = (spans: Span[], top: number, size: number, fill: string, label?: string) => {
+        for (const span of spans) {
+          if (span.start >= limit) break
+          const x = pos(span.start),
+            length = Math.max(1, pos(Math.min(span.end, limit)) - x)
+          c.fillStyle = fill
+          c.fillRect(x, top, length, size)
+          if (label && length >= 9) {
+            c.fillStyle = '#03101d'
+            c.fillText(label, x + Math.min(4, (length - 8) / 2), top + size / 2)
+          }
+        }
+      }
+      if (!opts.drone && !opts.cross)
+        actions.pads.forEach((spans, j) => bars(spans, center - 6, 12, color, j ? 'B' : 'A'))
+      bars(actions.moving, y + lane - 3, 2, '#d5efff')
+      for (const tick of actions.shots) {
+        if (tick >= limit) break
+        c.fillStyle = '#061b27'
+        c.fillRect(pos(tick) - 1, y + 1, 3, lane - 6)
+        c.fillStyle = '#fff'
+        c.fillRect(pos(tick), y + 1, 1.5, lane - 6)
+      }
+      for (const hit of opts.drone?.impacts ?? [])
+        if (hit.targetId === (id || opts.practice || 0)) {
+          c.fillStyle = '#ff385e'
+          c.fillText('×', pos(hit.tick) - 3, center)
+        }
+      for (const shot of actual) {
+        if (shot.result === 'armor') {
+          c.fillStyle = '#55baff'
+          c.fillRect(pos(shot.tick) - 3, center - 3, 6, 6)
+        }
+        if (shot.result === 'weak' && !shot.damage) {
+          c.fillStyle = '#ff9752'
+          c.fillText('●', pos(shot.tick) - 3, center)
+        }
+        if (!shot.damage) continue
+        const x = pos(shot.tick)
+        if (shot.result === 'kill') {
+          c.font = 'bold 17px sans-serif'
+          c.lineWidth = 3
+          c.strokeStyle = '#041421'
+          c.strokeText('★', x - 8, center)
+          c.fillStyle = yellow
+          c.fillText('★', x - 8, center)
+          c.font = '600 11px Inter, sans-serif'
+        } else {
+          c.fillStyle = '#ff7751'
+          c.beginPath()
+          c.arc(x, center, 3.6, 0, Math.PI * 2)
+          c.fill()
+        }
+      }
+    })
+    if (opts.drone) {
+      c.fillStyle = '#ff8377'
+      c.fillText(t.drone, 8, h - 10)
+      for (const s of opts.drone.spans) {
+        const x = pos(s.start),
+          size = pos(s.end) - x
+        c.fillStyle =
+          s.state === 'LOCK'
+            ? '#a43341'
+            : s.state === 'FIRE'
+              ? '#fff'
+              : s.state === 'DESTROYED'
+                ? yellow
+                : '#364a65'
+        c.fillRect(x, h - 19, Math.max(3, size - 1), 17)
+        c.fillStyle = 'white'
+        if (size > 19) c.fillText(s.target ? 'E' + s.target : t.you, x + 2, h - 10)
+        if (s.state === 'DESTROYED') c.fillText('★', x - 5, h - 10)
+      }
+    }
+    if (exposed) {
+      c.fillStyle = dim
+      c.fillText(t.open, 8, h - 8)
+      c.fillStyle = '#2c3d50'
+      c.fillRect(inset, h - 11, width, 6)
+      c.fillStyle = '#ff7957'
+      for (const s of exposed)
+        c.fillRect(pos(s.start), h - 11, Math.max(1, pos(s.end) - pos(s.start)), 6)
+    }
+  }
+  if (now !== undefined) {
+    c.fillStyle = '#06102155'
+    c.fillRect(pos(now), scaleHeight, pos(DURATION) - pos(now), h - scaleHeight)
+    c.fillStyle = 'white'
+    c.fillRect(pos(now) - 0.9, 15, 1.8, h - 15)
+    c.beginPath()
+    c.moveTo(pos(now) - 4, 14)
+    c.lineTo(pos(now) + 4, 14)
+    c.lineTo(pos(now), 20)
+    c.fill()
+  }
+  if (cursor !== undefined) {
+    c.strokeStyle = yellow
+    c.lineWidth = 2
+    c.setLineDash([3, 3])
+    c.beginPath()
+    c.moveTo(pos(cursor), 14)
+    c.lineTo(pos(cursor), h)
+    c.stroke()
+    c.setLineDash([])
+  }
+}
+
+export function mapView(
+  canvas: HTMLCanvasElement,
+  tick: number,
+  paths: { poses: Recording; dashed?: boolean; echo?: boolean }[],
+  drone?: Sentinel | true,
+) {
+  const { c, w } = surface(canvas, canvas.clientWidth)
+  const u = w / 24,
+    pos = (v: number) => (v + 12) * u
+  c.fillStyle = '#081424'
+  c.fillRect(0, 0, w, w)
+  for (let i = 0; i < 24; i += 3) {
+    c.fillStyle = '#1a3146'
+    c.fillRect(i * u, 0, 1, w)
+    c.fillRect(0, i * u, w, 1)
+  }
+  c.textAlign = 'center'
+  if (drone) {
+    c.fillStyle = '#6b3845'
+    c.beginPath()
+    c.arc(w / 2, w / 2, 1.5 * u, 0, Math.PI * 2)
+    c.fill()
+    const snap = drone !== true && drone.history[tick]
+    if (snap) {
+      const f = forward(snap.angle)
+      const length = ['LOCK', 'FIRE'].includes(snap.state) ? lengthToWall(f) : 2
+      c.strokeStyle = '#ff455d'
+      c.lineWidth = 3
+      c.beginPath()
+      c.moveTo(w / 2, w / 2)
+      c.lineTo(pos(f.x * length), pos(f.z * length))
+      c.stroke()
+      c.fillStyle = '#ff941f'
+      c.beginPath()
+      c.arc(pos(-f.x), pos(-f.z), 4, 0, Math.PI * 2)
+      c.fill()
+    }
+  } else
+    [...PADS, CORE].forEach(({ x, z }, i) => {
+      c.fillStyle = i === 2 ? '#cc2343' : '#355370'
+      c.beginPath()
+      c.arc(pos(x), pos(z), u * (i === 2 ? 1.4 : 1.5), 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = 'white'
+      c.fillText(['A', 'B', '◆'][i], pos(x), pos(z))
+    })
+  for (const { poses, dashed, echo } of paths) {
+    c.strokeStyle = c.fillStyle = echo ? aqua : yellow
+    c.lineWidth = 2
+    c.setLineDash(dashed ? [4, 4] : [])
+    c.beginPath()
+    c.moveTo(pos(0), pos(8))
+    for (const p of poses) c.lineTo(pos(p.x), pos(p.z))
+    c.stroke()
+    c.setLineDash([])
+    const p = poses[tick]
+    if (!p) continue
+    c.save()
+    c.translate(pos(p.x), pos(p.z))
+    c.rotate(Math.atan2(p.dz, p.dx))
+    c.beginPath()
+    c.arc(0, 0, dashed ? 6 : 4, 0, Math.PI * 2)
+    if (dashed) c.stroke()
+    else c.fill()
+    const arrow = dashed ? 25 : 19
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.lineTo(arrow, 0)
+    c.lineTo(arrow - 6, -4)
+    c.moveTo(arrow, 0)
+    c.lineTo(arrow - 6, 4)
+    c.stroke()
+    c.restore()
+  }
+}
