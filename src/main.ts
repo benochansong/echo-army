@@ -1,3 +1,5 @@
+import { Locker } from './library'
+import { modes } from './records'
 import { Player } from './player'
 import { settings, Feed, Finale, type Fact } from './feedback'
 import { bossResults, bossMeters, bossHint } from './bossUI'
@@ -42,9 +44,10 @@ const player = new Player(
   () => {
     clearInput()
     refresh()
+    locker.returnFromReplay()
   },
 )
-const mission = new Mission(signal)
+const mission = new Mission(signal, (m) => void locker.db.save(m))
 const inspector = new Inspector()
 const editor = new Editor(mission, practiceSignal)
 const world = () => editor.session ?? mission
@@ -60,6 +63,37 @@ osMotion.onchange = () => {
   if (!overrideMotion) settings.reduced = osMotion.matches
 }
 const prefs = el<HTMLDialogElement>('prefs')
+const locker: Locker = new Locker(
+  () => ({
+    ...settings,
+    lang,
+    muted: audio.muted,
+    volume: audio.volume,
+    selected: modes.indexOf(selectedMode),
+  }),
+  (s) => {
+    lang = s.lang
+    audio.muted = s.muted
+    audio.setVolume(s.volume)
+    settings.shake = s.shake
+    settings.reduced = s.reduced
+    settings.quality = s.quality
+    overrideMotion = true
+    selectedMode = modes[s.selected]
+    translate()
+    refresh()
+  },
+  (mode, data) => {
+    select(modes[mode])
+    clearInput()
+    folded = false
+    audio.start()
+    mission.start(performance.now(), selectedMode, data)
+    refresh()
+  },
+  (films) => player.open(films),
+  () => mission.archive.run,
+)
 function options() {
   audio.start()
   prefs.innerHTML =
@@ -98,18 +132,32 @@ function options() {
     '"></label><button class="primary">' +
     t.doneFx +
     '</button>'
+  if (mission.phase === 'ready') {
+    prefs.insertAdjacentHTML(
+      'beforeend',
+      '<button id="manage">' + locker.t.manage + '</button><small>' + locker.t.risk + '</small>',
+    )
+    el('manage').onclick = () => {
+      prefs.close()
+      locker.manage()
+    }
+  }
   prefs.showModal()
   el('quality').onchange = () => {
     settings.quality = Number(el<HTMLSelectElement>('quality').value)
+    locker.savePrefs()
   }
   el('shake').onchange = () => {
     settings.shake = el<HTMLInputElement>('shake').checked
+    locker.savePrefs()
   }
   el('reduced').onchange = () => {
     overrideMotion = true
     settings.reduced = el<HTMLInputElement>('reduced').checked
+    locker.savePrefs()
   }
   el('volume').oninput = () => audio.setVolume(Number(el<HTMLInputElement>('volume').value) / 100)
+  el('volume').onchange = () => locker.savePrefs()
   prefs.querySelector('button')!.onclick = () => prefs.close()
 }
 prefs.onclose = () => refresh()
@@ -147,6 +195,7 @@ Object.defineProperty(window, 'echoDiagnostics', {
 function select(mode: Mode) {
   selectedMode = mode
   translate()
+  locker.savePrefs()
 }
 el('twin').onclick = () => select(false)
 el('chronos').onclick = () => select('chronos')
@@ -219,6 +268,7 @@ function practiceSignal(event: Fact) {
   if (event.type === 'shot' && event.shot.personal) audio.play(event)
 }
 function translate() {
+  locker.paint()
   t = copy[lang]
   setText(el('options'), '⚙  ' + t.options)
   setText(el('skip'), t.skip + '  ↵')
@@ -257,10 +307,22 @@ function translate() {
   el('audio').innerHTML = icon(audio.muted ? 'muted' : 'volume')
   el('audio').title = el('audio').ariaLabel = audio.muted ? t.sound : t.audio
 }
-function start() {
+let starting = false
+async function start() {
+  if (starting) return
+  const mode = selectedMode
+  starting = true
+  const allowed = await locker.allow(modes.indexOf(mode))
+  starting = false
+  if (mode !== selectedMode) return
+  if (!allowed) {
+    if (mission.phase !== 'ready') select(mission.mode)
+    return
+  }
   folded = false
   audio.start()
   mission.start(performance.now(), selectedMode)
+  void locker.db.save(mission)
   audio.play({ type: 'ui' })
   refresh()
 }
@@ -305,12 +367,13 @@ function showMenu(m: Mission) {
     menu,
     `<article><div class="kicker"><i class="stripes"></i>${m.boss ? t.fifth + ' / CHRONOS' : m.relay ? t.fourth + ' / RELAY' : m.strike ? t.advanced + ' / SYNC STRIKE' : m.walls.length ? t.third + ' / DEAD ANGLE' : m.cross ? t.second + ' / CROSS FIRE' : t.mission + ' / TWIN LOCK'}</div>
     <h2>${title}</h2>${stats}
+ ${result ? '' : '<p class="saveNotice">' + locker.t.notice + '</p>'}
     ${m.undoId ? `<button class="undo" data-act="undo">${t.undo} · E${m.undoId}</button>` : ''}
     <div class="buttons">
     ${result ? '' : `<button class="primary" data-act="resume">${t.resume}</button>`}
     ${m.phase === 'rewind' ? '' : `<button data-act="inspect">${t.inspect}</button>`}
     ${result ? '<button data-act="replay" ' + (m.archive.rounds.length ? '>' + t.replay : 'disabled>' + t.noFilm) + '</button>' : ''}
-    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions"><button data-act="change">${t.switchMission}</button>${!m.boss && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
+    <button data-act="restart" class="${result ? 'primary' : ''}">${t.retry}</button></div><div class="buttons missionActions">${result ? '<button data-act="favorite" id="pinResult"></button>' : ''}<button data-act="change">${t.switchMission}</button>${!m.boss && m.phase === 'won' ? '<button data-act="next" class="primary">' + t.nextMission + '</button>' : ''}</div></article>`,
   )
 }
 function coverMessage(m: Mission) {
@@ -525,6 +588,7 @@ function refresh() {
   const m = world()
   const ready = m.phase === 'ready'
   home.hidden = !ready
+  if (ready) locker.paint()
   game.hidden = ready
   const progress = Math.min(1, (performance.now() - destroyedAt) / (m.relay || m.boss ? 1050 : 470))
   el('options').hidden = !ready
@@ -534,7 +598,10 @@ function refresh() {
   el('pause').hidden = !m.active && (!finale.running || finale.paused)
   canvas.classList.toggle('live', m.active)
   document.body.classList.toggle('playing', !ready)
-  if (!menu.hidden) showMenu(m)
+  if (!menu.hidden) {
+    showMenu(m)
+    locker.paint()
+  }
   if (ready) intro.draw(renderer, innerWidth / innerHeight)
   else {
     const cover = coverMessage(m)
@@ -594,19 +661,25 @@ el('start').onclick = start
 el('lang').onclick = () => {
   lang = lang === 'en' ? 'ko' : 'en'
   translate()
+  locker.savePrefs()
   refresh()
 }
 el('audio').onclick = () => {
   audio.toggle()
+  locker.savePrefs()
   translate()
 }
 el('pause').onclick = () => (finale.running ? pauseFinal(true) : pause)
-menu.onclick = (e) => {
+menu.onclick = async (e) => {
   const act = (e.target as Element).closest('button')?.dataset.act
   const row = (e.target as Element).closest('button')?.dataset.row
   if (row !== undefined) {
     inspector.row = Number(row)
     refresh()
+  }
+  if (act === 'favorite') {
+    await locker.db.favorite(mission.archive.run)
+    return
   }
   if (act === 'replay') {
     clearInput()
@@ -630,7 +703,8 @@ menu.onclick = (e) => {
     )
     start()
   }
-  if (act === 'change' && (!mission.paused || window.confirm(t.leave))) {
+  if (act === 'change' && (!mission.paused || window.confirm(t.leave + '\n' + locker.t.notice))) {
+    if (!(await locker.allow())) return
     mission.start(0, false)
     mission.phase = 'ready'
     select(false)
@@ -698,7 +772,7 @@ menu.onpointermove = (e) => {
     seek(pick(canvas, e.clientX, e.clientY).tick)
 }
 window.addEventListener('keydown', (e) => {
-  if (prefs.open) return
+  if (prefs.open || locker.dialog.open) return
   if (player.active) return player.key(e)
   if (finale.running) {
     if (!e.repeat && e.code === 'Enter') {
@@ -805,4 +879,5 @@ function loop(now: number) {
 }
 translate()
 resize()
+void locker.init()
 requestAnimationFrame(loop)

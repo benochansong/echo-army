@@ -1,0 +1,156 @@
+#library {
+  position: absolute;
+  right: 3vw;
+  bottom: 14vh;
+  max-width: min(385px, 37vw);
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+#library small {
+  padding: 7px 10px;
+  color: #bad1e3;
+  background: #07121ee0;
+  line-height: 1.55;
+  text-align: right;
+}
+#library button {
+  font-size: 12px;
+  min-height: 34px;
+}
+#continue,
+#latest,
+#resumeLoop {
+  color: var(--aqua);
+  border-color: #3ac7bb;
+}
+#missions button {
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+  padding-block: 4px;
+}
+#missions button:after {
+  content: attr(data-score);
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 0;
+  opacity: 0.8;
+}
+#commitState {
+  position: fixed;
+  top: 12px;
+  left: 14px;
+  font-size: 11px;
+  background: #061729cf;
+  color: var(--aqua);
+  padding: 5px 9px;
+  pointer-events: none;
+  z-index: 5;
+}
+.playing #commitState {
+  top: 77px;
+  left: 8px;
+}
+#commitState.error {
+  color: var(--gold);
+  pointer-events: auto;
+  max-width: 260px;
+}
+#commitState button {
+  font-size: 11px;
+  padding: 0 5px;
+  min-height: 26px;
+  margin: 4px;
+}
+.screening #commitState,
+.screening #home,
+.screening #options {
+  display: none;
+}
+#locker {
+  color: #effaff;
+  background: #081724;
+  border: 1px solid #345568;
+  border-top: 3px solid var(--aqua);
+  padding: 24px;
+  width: min(760px, 92vw);
+  max-height: 86vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#locker::backdrop {
+  background: #020711de;
+}
+#locker strong {
+  font: 28px var(--cond);
+  color: var(--aqua);
+}
+#locker p,
+#locker label {
+  font-size: 13px;
+  color: #adc4d7;
+  line-height: 1.6;
+  margin: 10px 0;
+}
+#locker select,
+#locker button,
+#menu #pinResult {
+  padding: 6px 11px;
+  min-height: 34px;
+  font-size: 12px;
+  margin: 3px;
+}
+#locker select {
+  background: #10283a;
+  border: 1px solid #355670;
+}
+#locker input {
+  accent-color: var(--aqua);
+}
+#locker .shelf {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+#locker .record,
+#locker hr {
+  border: 0;
+  border-top: 1px solid #254154;
+  padding: 14px 0;
+}
+#locker .record > div {
+  margin-right: auto;
+}
+#locker .record p {
+  margin: 3px 0;
+  font-size: 11px;
+}
+#locker #issue,
+#menu #pinResult {
+  color: var(--gold);
+}
+#locker #erase {
+  color: #ffa492;
+}
+#menu .saveNotice {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 10px;
+}
+@media (max-height: 780px) {
+  #home main .wordmark {
+    max-height: 20vh;
+  }
+  #home main {
+    top: 46%;
+  }
+  #missions {
+    gap: 5px;
+  }
+  #library {
+    bottom: 16vh;
+  }
+}

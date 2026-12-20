@@ -123,6 +123,7 @@ test('six simultaneous shooters on all quality levels and ten restarts', async (
     expect(s.voices).toBeLessThanOrEqual(32)
     expect(new Set(s.shots).size).toBe(1)
   }
+  p.on('dialog', (d) => d.accept())
   const first = await stats(p)
   for (let i = 0; i < 10; i++) {
     await p.keyboard.press('Escape')

@@ -26,7 +26,7 @@ function snapshot(m: Mission, events: Fact[], lastShot: number[], lit: number[])
     drone: d && {
       ...d.history[t],
       lastFire: d.lastFire,
-      fireAt: d.fireAt,
+      fireAt: Number.isFinite(d.fireAt) ? d.fireAt : -9999,
       threats: d.threats.slice(),
       canceled: !m.hp && d.fireAt >= t,
       cover: m.actors.map((p) => covered(m.walls, p)),
@@ -75,14 +75,14 @@ function markers(events: Fact[]) {
     ].includes(e.type)
   })
 }
-function freeze<T>(o: T): Readonly<T> {
+export function freeze<T>(o: T): Readonly<T> {
   if (o && typeof o === 'object' && !Object.isFrozen(o)) {
     Object.freeze(o)
     for (const value of Object.values(o)) freeze(value)
   }
   return o
 }
-function seal(m: Mission, frames: Sample[], attemptId: number) {
+function seal(m: Mission, frames: Sample[], attemptId: string) {
   const events = frames.flatMap((f) => f.events)
   const { boss: b, drone: d } = m
   return freeze(
@@ -124,20 +124,25 @@ function seal(m: Mission, frames: Sample[], attemptId: number) {
   )
 }
 export type Film = ReturnType<typeof seal>
-let attempt = 0
+
 export class Archive {
   private completed: Film[] = []
   get rounds(): readonly Film[] {
     return this.completed
   }
-  private run = 0
+  run = ''
   private frames: Sample[] = []
   private events: Fact[] = []
   private lastShot: number[] = []
   private lit: number[] = []
-  reset() {
-    this.completed = []
-    this.run = ++attempt
+  reset(
+    run = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
+      n.toString(16).padStart(8, '0'),
+    ).join(''),
+    rounds: readonly Film[] = [],
+  ) {
+    this.completed = [...rounds]
+    this.run = run
     this.begin()
   }
   begin() {

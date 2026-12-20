@@ -79,7 +79,8 @@ test('E1 wins alone, pause, localize, resize and restart', async ({ page }) => {
   await expect(page.locator('#details')).toContainText('결정타')
   await page.locator('[data-act=back]').click()
   for (let i = 0; i < 3; i++) {
-    await page.getByText('처음부터 다시 시작').click()
+    if (i) page.once('dialog', (d) => d.accept())
+    await page.getByRole('button', { name: '처음부터 다시 시작' }).click()
     await expect(page.locator('#time strong')).toHaveText('15.00')
     await page.keyboard.press('Escape')
   }

@@ -151,14 +151,35 @@ for (const fail of [false, true])
       await p.keyboard.press('Escape')
       await expect(p.locator('.stats')).toContainText('7.80s')
       await p.setViewportSize({ width: 1920, height: 1080 })
+      const resources = () =>
+        p.evaluate(() => {
+          const { geometry, textures, voices, tick, shots, zoom } = (
+            window as unknown as {
+              echoDiagnostics: () => {
+                geometry: number
+                textures: number
+                voices: number
+                tick: number
+                shots: number[]
+                zoom: number
+              }
+            }
+          ).echoDiagnostics()
+          return { geometry, textures, voices, tick, shots, zoom }
+        })
+      const baseline = await resources()
       for (let n = 0; n < 10; n++) {
         await action('replay')
         await p.keyboard.press('End')
         await expect(p.locator('#stamp')).toContainText('7.80s')
         await p.keyboard.press('Escape')
+        expect(await resources()).toEqual(baseline)
       }
+      await p.setViewportSize({ width: 1280, height: 720 })
       await action('restart')
       await expect(p.locator('#counts')).toContainText('01')
+      await burst(0, 100)
+      expect((await resources()).shots).toEqual([1])
       expect(errors).toEqual([])
     },
   )

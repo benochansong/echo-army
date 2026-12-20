@@ -137,6 +137,7 @@ export class Mission {
     this.previousTime = now
     this.fraction = 0
     this.beginRound()
+    this.save?.(this)
   }
 
   replace(slot: number, candidate: Recording, now: number) {
@@ -162,7 +163,13 @@ export class Mission {
   private fraction = 0
 
   private journal = new Journal()
-  constructor(private readonly deliver: (signal: Fact) => void = () => {}) {}
+  constructor(
+    private readonly deliver: (signal: Fact) => void = () => {},
+    private readonly save?: (m: Mission) => void,
+  ) {}
+  get undoTape() {
+    return this.backup
+  }
   get mode(): Mode {
     return this.boss
       ? 'chronos'
@@ -219,8 +226,14 @@ export class Mission {
           : this.walls.length
             ? 'dead'
             : this.cross,
+    resume?: {
+      run: string
+      rounds: readonly import('./archive').Film[]
+      tapes: Recording[]
+      backup?: { slot: number; poses: Recording }
+    },
   ) {
-    this.archive.reset()
+    this.archive.reset(resume?.run, resume?.rounds)
     this.boss = mode === 'chronos' ? new Chronos() : undefined
     this.strike = mode === 'sync' ? new Strike() : undefined
     this.relay = mode === 'relay' ? new Relay() : undefined
@@ -233,8 +246,8 @@ export class Mission {
           ? shutters
           : []
     this.slot = this.prepLeft = 0
-    this.backup = undefined
-    this.tapes = []
+    this.backup = resume?.backup
+    this.tapes = resume?.tapes ?? []
     this.paused = false
     this.fraction = 0
     this.previousTime = now
@@ -518,6 +531,9 @@ export class Mission {
     } else if (this.tick >= DURATION - 3 * HZ && this.tick % HZ === 0) {
       this.emit({ type: 'count' })
     }
-    if (!this.slot) this.archive.capture(this)
+    if (!this.slot) {
+      this.archive.capture(this)
+      if (this.endReason) this.save?.(this)
+    }
   }
 }
